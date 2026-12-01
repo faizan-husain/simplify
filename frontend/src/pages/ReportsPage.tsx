@@ -753,7 +753,16 @@ export const ReportsPage: React.FC = () => {
                     {formatINR(reportData.total_outstanding ?? totalOutstanding)}
                   </div>
                   <div className="text-[11px] text-slate-500 mt-1">
-                    Pending customer dues
+                    {(reportData.prior_remaining_outstanding ?? 0) > 0 ? (
+                      <>
+                        Prior FY: {formatINR(reportData.prior_remaining_outstanding)} · This period:{' '}
+                        {formatINR(reportData.period_outstanding ?? 0)}
+                      </>
+                    ) : pnlPeriod === 'YEAR' && selectedFY !== currentFY && reportData.to ? (
+                      <>Dues as of {formatDate(reportData.to)}</>
+                    ) : (
+                      'Pending customer dues'
+                    )}
                   </div>
                 </Card>
               </div>
@@ -1625,7 +1634,13 @@ export const ReportsPage: React.FC = () => {
                   <div className="text-xl font-bold text-danger tabular-nums mt-1">
                     {formatINR(reportData.total_outstanding || reportData.total_balance || 0)}
                   </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">Across active bills in period</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">
+                    {(reportData.prior_remaining_outstanding || 0) > 0
+                      ? `Prior FY due: ${formatINR(reportData.prior_remaining_outstanding)} + Period: ${formatINR(reportData.period_outstanding || 0)}`
+                      : reportData.to
+                      ? `Pending dues as of ${formatDate(reportData.to)}`
+                      : 'Across active bills in period'}
+                  </div>
                 </Card>
 
                 <Card className="p-4 border border-slate-200/90 rounded-2xl bg-white shadow-2xs">
@@ -1652,7 +1667,14 @@ export const ReportsPage: React.FC = () => {
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div className="text-[15px] font-semibold text-slate-900">{row.customer_name}</div>
-                        <div className="text-[12.5px] text-slate-500">{row.customer_mobile || 'No mobile'}</div>
+                        <div className="text-[12.5px] text-slate-500">
+                          {row.customer_mobile || 'No mobile'}
+                          {(row.prior_remaining_balance || 0) > 0 && (
+                            <span className="text-[11px] text-amber-700 font-medium block">
+                              Includes {formatINR(row.prior_remaining_balance)} prior FY due
+                            </span>
+                          )}
+                        </div>
                       </div>
                       <div className="text-right shrink-0">
                         <div className="text-[16px] font-bold text-danger tabular-nums">{formatINR(row.balance)}</div>
@@ -1686,7 +1708,14 @@ export const ReportsPage: React.FC = () => {
                   <tbody className="divide-y divide-slate-100">
                     {reportData.rows?.map((row: any) => (
                       <tr key={row.id} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="px-3.5 py-2.5 font-semibold text-slate-900">{row.customer_name}</td>
+                        <td className="px-3.5 py-2.5 font-semibold text-slate-900">
+                          <div>{row.customer_name}</div>
+                          {(row.prior_remaining_balance || 0) > 0 && (
+                            <div className="text-[10.5px] font-normal text-amber-700">
+                              Includes {formatINR(row.prior_remaining_balance)} prior FY due
+                            </div>
+                          )}
+                        </td>
                         <td className="px-3.5 py-2.5 text-slate-500 tabular-nums whitespace-nowrap">{row.customer_mobile || '—'}</td>
                         <td className="px-3.5 py-2.5 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">{formatINR(row.total_billed)}</td>
                         <td className="px-3.5 py-2.5 text-right font-medium text-emerald-600 tabular-nums whitespace-nowrap">{formatINR(row.total_paid)}</td>
