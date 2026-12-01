@@ -1699,36 +1699,36 @@ export const DashboardPage: React.FC = () => {
               </span>
             </div>
 
-            {/* Segmented Pill Bar matching reference design */}
-            <div className="h-2 flex w-full gap-1.5 mt-2">
+            {/* Segmented Pill Track matching luxury SaaS styling */}
+            <div className="h-2.5 flex w-full items-center gap-1 p-[2px] bg-[#F1F5F9] rounded-full mt-2 overflow-hidden">
               {modePercentages.cash === 0 && modePercentages.upi === 0 && modePercentages.bank === 0 && modePercentages.card === 0 ? (
-                <div className="h-full w-full bg-[#F1F5F9] rounded-full" />
+                <div className="h-full w-full bg-[#E2E8F0]/70 rounded-full" />
               ) : (
                 <>
                   {modePercentages.cash > 0 && (
                     <div
-                      className="h-full bg-[#111827] rounded-full transition-all duration-300"
+                      className="h-full bg-[#0F172A] rounded-full transition-all duration-300"
                       style={{ flex: `${modePercentages.cash} 0 0%`, minWidth: '6px' }}
                       title={`Cash: ${modePercentages.cash}%`}
                     />
                   )}
                   {modePercentages.upi > 0 && (
                     <div
-                      className="h-full bg-[#0D766E] rounded-full transition-all duration-300"
+                      className="h-full bg-[#0D9488] rounded-full transition-all duration-300"
                       style={{ flex: `${modePercentages.upi} 0 0%`, minWidth: '6px' }}
                       title={`UPI: ${modePercentages.upi}%`}
                     />
                   )}
                   {modePercentages.bank > 0 && (
                     <div
-                      className="h-full bg-[#8FA0B5] rounded-full transition-all duration-300"
+                      className="h-full bg-[#64748B] rounded-full transition-all duration-300"
                       style={{ flex: `${modePercentages.bank} 0 0%`, minWidth: '6px' }}
                       title={`Bank: ${modePercentages.bank}%`}
                     />
                   )}
                   {modePercentages.card > 0 && (
                     <div
-                      className="h-full bg-[#CCD6E2] rounded-full transition-all duration-300"
+                      className="h-full bg-[#CBD5E1] rounded-full transition-all duration-300"
                       style={{ flex: `${modePercentages.card} 0 0%`, minWidth: '6px' }}
                       title={`Card: ${modePercentages.card}%`}
                     />
@@ -1738,22 +1738,22 @@ export const DashboardPage: React.FC = () => {
             </div>
 
             {/* Legend row */}
-            <div className="flex items-center gap-5 mt-2.5 text-[12px] text-[#334155] flex-wrap">
+            <div className="flex items-center gap-4 sm:gap-5 mt-2.5 text-[11.5px] font-medium text-[#475569] tabular-nums flex-wrap">
               <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#111827] shrink-0" />
-                <span>Cash {modePercentages.cash}%</span>
+                <span className="w-2 h-2 rounded-full bg-[#0F172A] shrink-0" />
+                <span>Cash <strong className="font-semibold text-[#0F172A]">{modePercentages.cash}%</strong></span>
               </div>
               <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#0D766E] shrink-0" />
-                <span>UPI {modePercentages.upi}%</span>
+                <span className="w-2 h-2 rounded-full bg-[#0D9488] shrink-0" />
+                <span>UPI <strong className="font-semibold text-[#0F172A]">{modePercentages.upi}%</strong></span>
               </div>
               <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#8FA0B5] shrink-0" />
-                <span>Bank {modePercentages.bank}%</span>
+                <span className="w-2 h-2 rounded-full bg-[#64748B] shrink-0" />
+                <span>Bank <strong className="font-semibold text-[#0F172A]">{modePercentages.bank}%</strong></span>
               </div>
               <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#CCD6E2] shrink-0" />
-                <span>Card {modePercentages.card}%</span>
+                <span className="w-2 h-2 rounded-full bg-[#CBD5E1] shrink-0" />
+                <span>Card <strong className="font-semibold text-[#0F172A]">{modePercentages.card}%</strong></span>
               </div>
             </div>
           </div>
