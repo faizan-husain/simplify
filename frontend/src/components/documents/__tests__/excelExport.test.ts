@@ -439,4 +439,50 @@ describe('excelExport', () => {
     const ws = result.workbook.getWorksheet('Receipts Register');
     expect(ws).toBeDefined();
   });
+
+  it('generates an excel workbook for cash_bank opening & closing balances report', async () => {
+    const mockCashBankData = {
+      type: 'cash_bank',
+      business: { name: 'Super Tech Xerox' },
+      total_opening_balance: 35000,
+      total_in: 12000,
+      total_out: 4000,
+      total_closing_balance: 43000,
+      rows: [
+        {
+          account_type: 'CASH',
+          account_name: 'Cash in Hand',
+          sub_label: 'Physical Cash Drawer',
+          entry_source: 'MANUAL',
+          effective_date: '2026-04-01',
+          opening_balance: 10000,
+          total_in: 5000,
+          total_out: 1500,
+          closing_balance: 13500,
+        },
+        {
+          account_type: 'BANK',
+          account_name: 'HDFC Bank',
+          sub_label: 'Current A/C · 1001',
+          entry_source: 'AUTO_FY_ROLLOVER',
+          effective_date: '2027-04-01',
+          opening_balance: 25000,
+          total_in: 7000,
+          total_out: 2500,
+          closing_balance: 29500,
+        },
+      ],
+    };
+
+    const result = await buildReportWorkbook({
+      activeTab: 'cash_bank',
+      reportTitle: 'Cash & Bank Opening & Closing Balances',
+      periodLabel: 'FY 2026-27',
+      reportData: mockCashBankData,
+    });
+
+    expect(result.sheetName).toBe('Cash & Bank Balances');
+    const ws = result.workbook.getWorksheet('Cash & Bank Balances');
+    expect(ws).toBeDefined();
+  });
 });

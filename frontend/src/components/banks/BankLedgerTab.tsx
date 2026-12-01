@@ -11,6 +11,7 @@ import { Select } from '../ui/Select';
 import { useToast } from '../ui/Toast';
 import { useAuth } from '../../context/AuthContext';
 import { NewBankAccountModal } from './NewBankAccountModal';
+import { CashOpeningBalanceModal } from './CashOpeningBalanceModal';
 import { TransferMoneyModal, TransferType } from './TransferMoneyModal';
 import { setPrintPageSize } from '../documents/pdfExport';
 import { BankStatementPrintDocument } from './BankStatementPrintDocument';
@@ -47,18 +48,26 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
 
   // Cash & Bank Summary State
   const [summaryData, setSummaryData] = useState<{
+    fy_label?: string;
     cash_in_hand: {
       opening_balance: number;
+      opening_balance_date?: string | null;
+      opening_balance_source?: string | null;
+      opening_balance_notes?: string | null;
+      opening_balance_reference?: string | null;
+      initial_setup_balance?: number;
       total_in: number;
       total_out: number;
       current_balance: number;
+      all_time_balance?: number;
       receipts: number;
       withdrawals: number;
       payments: number;
       expenses: number;
       deposits: number;
     };
-    bank_summary: {
+    total_bank_balance?: number;
+    bank_summary?: {
       total_bank_balance: number;
       account_count: number;
     };
@@ -67,10 +76,18 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
     recent_transfers: any[];
   } | null>(null);
 
-  // Bank Passbook Ledger State
+  // Passbook Ledger State (Bank or Cash)
   const [ledgerData, setLedgerData] = useState<{
+    account_type?: 'BANK' | 'CASH';
+    fy_label?: string;
     bank_accounts: any[];
-    summary: { total_in: number; total_out: number; net_flow: number };
+    summary: {
+      opening_balance?: number;
+      total_in: number;
+      total_out: number;
+      net_flow: number;
+      closing_balance?: number;
+    };
     entries: any[];
   } | null>(null);
 
@@ -112,6 +129,18 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
   const [deletingTransfer, setDeletingTransfer] = useState(false);
 
   const currentFY = getFYLabel();
+  const [selectedFY, setSelectedFY] = useState<string>(currentFY);
+  const [isCashOpeningOpen, setIsCashOpeningOpen] = useState(false);
+
+  const fyOptions = React.useMemo(() => {
+    const startYear = parseInt(currentFY.split('-')[0], 10) || new Date().getFullYear();
+    return [-2, -1, 0, 1].map((offset) => {
+      const y = startYear + offset;
+      return `${y}-${String((y + 1) % 100).padStart(2, '0')}`;
+    });
+  }, [currentFY]);
+
+  const isCashSelected = selectedBankId === 'CASH';
 
   const fetchData = async () => {
     setLoading(true);
@@ -131,7 +160,12 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
         fromDate = `${firstDay.getFullYear()}-${String(firstDay.getMonth() + 1).padStart(2, '0')}-01`;
         toDate = `${lastDay.getFullYear()}-${String(lastDay.getMonth() + 1).padStart(2, '0')}-${String(lastDay.getDate()).padStart(2, '0')}`;
       } else if (period === 'YEAR') {
-        const year = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+        const fyStartYear = parseInt(selectedFY.split('-')[0], 10);
+        const year = Number.isNaN(fyStartYear)
+          ? now.getMonth() >= 3
+            ? now.getFullYear()
+            : now.getFullYear() - 1
+          : fyStartYear;
         fromDate = `${year}-04-01`;
         toDate = `${year + 1}-03-31`;
       }
@@ -144,14 +178,23 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
       if (summaryErr) throw summaryErr;
       setSummaryData(summaryRes as any);
 
-      // 2. Fetch detailed bank passbook ledger
-      const { data: ledgerRes, error: ledgerErr } = await supabase.rpc('bank_ledger', {
-        p_bank_account_id: selectedBankId,
-        p_from_date: fromDate,
-        p_to_date: toDate,
-      });
-      if (ledgerErr) throw ledgerErr;
-      setLedgerData(ledgerRes as any);
+      // 2. Fetch detailed passbook ledger (Cash or Bank)
+      if (selectedBankId === 'CASH') {
+        const { data: cashRes, error: cashErr } = await supabase.rpc('cash_ledger', {
+          p_from_date: fromDate,
+          p_to_date: toDate,
+        });
+        if (cashErr) throw cashErr;
+        setLedgerData(cashRes as any);
+      } else {
+        const { data: ledgerRes, error: ledgerErr } = await supabase.rpc('bank_ledger', {
+          p_bank_account_id: selectedBankId,
+          p_from_date: fromDate,
+          p_to_date: toDate,
+        });
+        if (ledgerErr) throw ledgerErr;
+        setLedgerData(ledgerRes as any);
+      }
     } catch (err: any) {
       showToast(getErrorMessage(err.message), 'error');
     } finally {
@@ -161,7 +204,7 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
 
   useEffect(() => {
     fetchData();
-  }, [selectedBankId, period]);
+  }, [selectedBankId, period, selectedFY]);
 
   const handleOpenTransfer = (t: TransferType) => {
     setTransferInitialType(t);
@@ -232,8 +275,11 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
     return format(d, 'd MMM');
   };
 
-  // Format account label e.g. "HDFC ••4821"
+  // Format account label e.g. "HDFC ••4821" or "Cash in Hand"
   const formatAccountDisplay = (bankAccountId?: string | null, fallbackLabel?: string | null) => {
+    if (!bankAccountId && fallbackLabel === 'Cash in Hand') {
+      return 'Cash in Hand';
+    }
     const allAccounts = summaryData?.bank_accounts || ledgerData?.bank_accounts || [];
     const acc = allAccounts.find((b: any) => b.id === bankAccountId);
     if (acc) {
@@ -251,7 +297,16 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
     let subtitle = '';
     const modeDisplay = e.mode === 'BANK' ? 'Bank transfer' : (e.mode || 'Bank');
 
-    if (e.txn_type === 'RECEIPT') {
+    if (e.txn_type === 'OPENING_BALANCE') {
+      const isRollover = e.entry_source === 'AUTO_FY_ROLLOVER';
+      title = 'Opening Balance';
+      const parts = [
+        isRollover ? 'FY Rollover Carried Forward' : 'Manual Opening Entry',
+        e.ref_no ? `Ref: ${e.ref_no}` : null,
+        e.description && e.description !== 'Opening balance brought forward' ? e.description : null,
+      ].filter(Boolean);
+      subtitle = parts.join(' · ');
+    } else if (e.txn_type === 'RECEIPT') {
       title = `Receipt · ${e.party_name || 'Customer'}`;
       subtitle = e.ref_no ? `${e.ref_no} · ${modeDisplay}` : modeDisplay;
     } else if (e.txn_type === 'PAYMENT') {
@@ -327,14 +382,22 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
   });
 
   const cashBal = summaryData?.cash_in_hand?.current_balance || 0;
-  const bankBal = summaryData?.bank_summary?.total_bank_balance || 0;
+  const bankBal =
+    summaryData?.total_bank_balance ??
+    summaryData?.bank_summary?.total_bank_balance ??
+    0;
   const liquidFunds = summaryData?.total_liquid_funds || 0;
+  const selectedBank = !isCashSelected
+    ? (summaryData?.bank_accounts || []).find((b) => b.id === selectedBankId)
+    : null;
+  const openingBalance = ledgerData?.summary?.opening_balance || 0;
+  const closingBalance =
+    ledgerData?.summary?.closing_balance ??
+    (isCashSelected ? cashBal : selectedBank ? selectedBank.current_balance || 0 : bankBal);
   const netFlow = ledgerData?.summary?.net_flow || 0;
 
   // Percentage ratio of cash to liquid funds
   const cashRatio = liquidFunds > 0 ? Math.min(100, Math.max(0, Math.round((cashBal / liquidFunds) * 100))) : 0;
-
-  const selectedBank = (summaryData?.bank_accounts || []).find((b) => b.id === selectedBankId);
 
   return (
     <div className="space-y-5">
@@ -343,11 +406,11 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-slate-900">Cash &amp; bank</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Where your money is right now · FY {currentFY}
+            Where your money is right now · FY {selectedFY}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Period Pills in #EEF0F3 Track */}
           <div className="inline-flex items-center p-1 bg-[#EEF0F3] rounded-xl text-xs font-medium">
             <button
@@ -390,9 +453,26 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              FY {currentFY}
+              FY {selectedFY}
             </button>
           </div>
+
+          <select
+            aria-label="Select Financial Year"
+            value={selectedFY}
+            onChange={(e) => {
+              setSelectedFY(e.target.value);
+              setPeriod('YEAR');
+              setDisplayCount(15);
+            }}
+            className="h-9 px-2.5 rounded-xl border border-slate-200/90 bg-white text-xs font-semibold text-slate-700 shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20"
+          >
+            {fyOptions.map((fy) => (
+              <option key={fy} value={fy}>
+                FY {fy}
+              </option>
+            ))}
+          </select>
 
           {/* Action icon buttons */}
           <div className="flex items-center gap-2 no-print">
@@ -428,12 +508,24 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
                 </div>
                 <span className="text-xs font-semibold text-slate-700">Cash in hand</span>
               </div>
-              <span className="text-xs text-slate-400">Live drawer</span>
+              <button
+                type="button"
+                onClick={() => setIsCashOpeningOpen(true)}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-[#EAF2F1] text-[11px] font-semibold text-slate-600 hover:text-[#0F766E] transition-colors cursor-pointer"
+                title="Set or edit Cash Opening Balance"
+              >
+                <Pencil className="w-3 h-3" />
+                <span>Opening</span>
+              </button>
             </div>
             <div className="text-3xl font-bold tracking-tight text-slate-900 mt-3 tabular-nums">
               {formatINR(cashBal)}
             </div>
-            <div className="text-xs font-medium text-slate-400 mt-1 flex items-center gap-1.5">
+            <div className="text-xs font-medium text-slate-400 mt-1 flex flex-wrap items-center gap-1.5">
+              <span className="text-slate-500 font-semibold">
+                Open {formatINR(summaryData?.cash_in_hand?.opening_balance || 0)}
+              </span>
+              <span>·</span>
               <span className="text-emerald-600 font-semibold">
                 +{formatINR(summaryData?.cash_in_hand?.total_in || 0)} in
               </span>
@@ -553,7 +645,7 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
 
       {/* 3. Bank Account Filter Pills Row */}
       <div className="flex items-center gap-2 overflow-x-auto py-2 px-1 no-scrollbar">
-        {/* All accounts pill */}
+        {/* All bank accounts pill */}
         <button
           type="button"
           onClick={() => handleSelectBank(null)}
@@ -564,8 +656,23 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
           }`}
         >
           <Compass className="w-3.5 h-3.5 text-[#0F766E]" />
-          <span>All accounts</span>
+          <span>All bank accounts</span>
           <span className="tabular-nums font-semibold ml-0.5">{formatINR(bankBal)}</span>
+        </button>
+
+        {/* Cash in hand pill */}
+        <button
+          type="button"
+          onClick={() => handleSelectBank('CASH')}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-all flex items-center gap-2 border-0 shadow-2xs whitespace-nowrap cursor-pointer ${
+            isCashSelected
+              ? 'bg-[#EAF2F1] text-[#0F766E] font-semibold'
+              : 'bg-white text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          <Banknote className={`w-3.5 h-3.5 ${isCashSelected ? 'text-[#0F766E]' : 'text-slate-500'}`} />
+          <span>Cash in hand</span>
+          <span className="tabular-nums font-semibold ml-0.5">{formatINR(cashBal)}</span>
         </button>
 
         {/* Bank accounts list */}
@@ -708,35 +815,41 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100">
             <div>
               <h3 className="text-base font-bold text-slate-900 tracking-tight">
-                {selectedBank ? `${selectedBank.bank_name} passbook` : 'Consolidated bank passbook'}
+                {isCashSelected
+                  ? 'Cash in hand passbook'
+                  : selectedBank
+                  ? `${selectedBank.bank_name} passbook`
+                  : 'Consolidated bank passbook'}
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
-                {filteredEntries.length} transactions · FY {currentFY} ·{' '}
-                {selectedBank ? selectedBank.bank_name : 'all accounts'}
+                {filteredEntries.length} entries · FY {selectedFY} ·{' '}
+                {isCashSelected ? 'Cash drawer' : selectedBank ? selectedBank.bank_name : 'all bank accounts'}
               </p>
             </div>
 
-            <div className="flex items-center gap-6 text-right">
+            <div className="flex flex-wrap items-center gap-5 text-right">
+              <div>
+                <div className="text-[11px] font-medium text-slate-400">Opening</div>
+                <div className="text-sm font-bold text-slate-700 tabular-nums mt-0.5">
+                  ₹{formatINR(openingBalance).replace('₹', '')}
+                </div>
+              </div>
               <div>
                 <div className="text-[11px] font-medium text-slate-400">Money in</div>
-                <div className="text-sm font-bold text-slate-900 tabular-nums mt-0.5">
-                  ₹{formatINR(ledgerData?.summary?.total_in || 0).replace('₹', '')}
+                <div className="text-sm font-bold text-emerald-600 tabular-nums mt-0.5">
+                  +₹{formatINR(ledgerData?.summary?.total_in || 0).replace('₹', '')}
                 </div>
               </div>
               <div>
                 <div className="text-[11px] font-medium text-slate-400">Money out</div>
                 <div className="text-sm font-bold text-slate-900 tabular-nums mt-0.5">
-                  ₹{formatINR(ledgerData?.summary?.total_out || 0).replace('₹', '')}
+                  -₹{formatINR(ledgerData?.summary?.total_out || 0).replace('₹', '')}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] font-medium text-slate-400">Net flow</div>
-                <div
-                  className={`text-sm font-bold tabular-nums mt-0.5 ${
-                    netFlow >= 0 ? 'text-emerald-600' : 'text-rose-600'
-                  }`}
-                >
-                  {netFlow >= 0 ? '+' : '-'}₹{formatINR(Math.abs(netFlow)).replace('₹', '')}
+                <div className="text-[11px] font-medium text-slate-400">Closing</div>
+                <div className="text-sm font-bold text-slate-900 tabular-nums mt-0.5">
+                  ₹{formatINR(closingBalance).replace('₹', '')}
                 </div>
               </div>
             </div>
@@ -758,6 +871,7 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
               {/* Mobile Passbook Cards (md:hidden) */}
               <div className="md:hidden space-y-3 pb-2">
                 {displayedEntries.map((e) => {
+                  const isOpening = e.txn_type === 'OPENING_BALANCE';
                   const isIn = e.direction === 'IN';
                   const isContra = e.txn_type === 'TRANSFER_IN' || e.txn_type === 'TRANSFER_OUT';
                   const { title, subtitle } = getEntryParticulars(e);
@@ -766,21 +880,25 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
                   return (
                     <div
                       key={e.id}
-                      className="bg-white border-0 rounded-2xl p-3.5 space-y-2 shadow-2xs"
+                      className={`border-0 rounded-2xl p-3.5 space-y-2 shadow-2xs ${
+                        isOpening ? 'bg-slate-50/90 ring-1 ring-slate-200/70' : 'bg-white'
+                      }`}
                     >
                       {/* Row 1: Particulars title + Amount */}
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
                           <div
                             className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                              isIn && !isContra
+                              isOpening
+                                ? 'bg-amber-50 text-amber-700'
+                                : isIn && !isContra
                                 ? 'bg-teal-50 text-[#0F766E]'
-                                : isContra
-                                ? 'bg-slate-100 text-slate-600'
                                 : 'bg-slate-100 text-slate-600'
                             }`}
                           >
-                            {isIn && !isContra ? (
+                            {isOpening ? (
+                              <Wallet className="w-3.5 h-3.5" />
+                            ) : isIn && !isContra ? (
                               <ArrowDownLeft className="w-3.5 h-3.5" />
                             ) : isContra ? (
                               <Repeat className="w-3.5 h-3.5" />
@@ -801,7 +919,11 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
                         </div>
 
                         <div className="text-right shrink-0">
-                          {isIn ? (
+                          {isOpening ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-200/70 text-[11px] font-semibold text-slate-700">
+                              Opening
+                            </span>
+                          ) : isIn ? (
                             <span className="text-[15px] font-bold text-emerald-600 tabular-nums">
                               +₹{formatINR(e.in_amount).replace('₹', '')}
                             </span>
@@ -846,6 +968,7 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
                   </thead>
                 <tbody className="divide-y divide-slate-100/80">
                   {displayedEntries.map((e) => {
+                    const isOpening = e.txn_type === 'OPENING_BALANCE';
                     const isIn = e.direction === 'IN';
                     const isContra = e.txn_type === 'TRANSFER_IN' || e.txn_type === 'TRANSFER_OUT';
                     const { title, subtitle } = getEntryParticulars(e);
@@ -854,7 +977,9 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
                     return (
                       <tr
                         key={e.id}
-                        className="hover:bg-slate-50/50 transition-colors group"
+                        className={`transition-colors group ${
+                          isOpening ? 'bg-slate-50/70' : 'hover:bg-slate-50/50'
+                        }`}
                       >
                         {/* Date */}
                         <td className="py-3.5 px-2 text-xs font-medium text-slate-600 whitespace-nowrap">
@@ -867,14 +992,16 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
                             {/* Direction Badge Icon */}
                             <div
                               className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                                isIn && !isContra
+                                isOpening
+                                  ? 'bg-amber-50 text-amber-700'
+                                  : isIn && !isContra
                                   ? 'bg-teal-50 text-[#0F766E]'
-                                  : isContra
-                                  ? 'bg-slate-100 text-slate-600'
                                   : 'bg-slate-100 text-slate-600'
                               }`}
                             >
-                              {isIn && !isContra ? (
+                              {isOpening ? (
+                                <Wallet className="w-3.5 h-3.5" />
+                              ) : isIn && !isContra ? (
                                 <ArrowDownLeft className="w-3.5 h-3.5" />
                               ) : isContra ? (
                                 <Repeat className="w-3.5 h-3.5" />
@@ -902,7 +1029,7 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
 
                         {/* Money in */}
                         <td className="py-3.5 px-3 text-right text-xs font-semibold whitespace-nowrap tabular-nums">
-                          {isIn ? (
+                          {!isOpening && isIn ? (
                             <span className="text-emerald-600 font-semibold">
                               +₹{formatINR(e.in_amount).replace('₹', '')}
                             </span>
@@ -913,7 +1040,7 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
 
                         {/* Money out */}
                         <td className="py-3.5 px-3 text-right text-xs font-semibold whitespace-nowrap tabular-nums">
-                          {!isIn ? (
+                          {!isOpening && !isIn ? (
                             <span className="text-slate-700 font-semibold">
                               -₹{formatINR(e.out_amount).replace('₹', '')}
                             </span>
@@ -1175,6 +1302,18 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
         onSuccess={fetchData}
       />
 
+      {/* Cash in Hand Opening Balance Modal */}
+      <CashOpeningBalanceModal
+        open={isCashOpeningOpen}
+        onOpenChange={setIsCashOpeningOpen}
+        initialAmount={summaryData?.cash_in_hand?.initial_setup_balance ?? summaryData?.cash_in_hand?.opening_balance ?? 0}
+        initialDate={summaryData?.cash_in_hand?.opening_balance_date}
+        initialNotes={summaryData?.cash_in_hand?.opening_balance_notes}
+        initialReference={summaryData?.cash_in_hand?.opening_balance_reference}
+        fyLabel={selectedFY}
+        onSuccess={fetchData}
+      />
+
       {/* Transfer Money Modal */}
       <TransferMoneyModal
         open={isTransferOpen}
@@ -1209,7 +1348,7 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
         onConfirm={handleConfirmDeleteBankAccount}
       />
 
-      {/* Official A4 Printable Bank Statement (Mounted to body via Portal) */}
+      {/* Official A4 Printable Bank / Cash Statement (Mounted to body via Portal) */}
       {typeof document !== 'undefined' &&
         createPortal(
           <div id="print-bank-statement-root" className="hidden print:flex">
@@ -1221,12 +1360,15 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
                   ? 'Today'
                   : period === 'MONTH'
                   ? 'This Month'
-                  : `Financial Year ${currentFY}`
+                  : `Financial Year ${selectedFY}`
               }
+              isCashSelected={isCashSelected}
               selectedBank={selectedBank}
               bankBal={bankBal}
               cashBal={cashBal}
               liquidFunds={liquidFunds}
+              openingBalance={openingBalance}
+              closingBalance={closingBalance}
               totalIn={ledgerData?.summary?.total_in || 0}
               totalOut={ledgerData?.summary?.total_out || 0}
               netFlow={netFlow}

@@ -13,10 +13,13 @@ export interface BankStatementPrintDocumentProps {
   business: any;
   activeSubView: 'LEDGER' | 'TRANSFERS';
   periodLabel: string;
+  isCashSelected?: boolean;
   selectedBank: any | null;
   bankBal: number;
   cashBal: number;
   liquidFunds: number;
+  openingBalance?: number;
+  closingBalance?: number;
   totalIn: number;
   totalOut: number;
   netFlow: number;
@@ -34,8 +37,12 @@ export const BankStatementPrintDocument: React.FC<BankStatementPrintDocumentProp
   business,
   activeSubView,
   periodLabel,
+  isCashSelected = false,
   selectedBank,
   bankBal,
+  cashBal,
+  openingBalance = 0,
+  closingBalance,
   totalIn,
   totalOut,
   netFlow,
@@ -68,7 +75,11 @@ export const BankStatementPrintDocument: React.FC<BankStatementPrintDocumentProp
     .reduce((acc, t) => acc + Number(t.amount || 0), 0);
 
   const isLedger = activeSubView === 'LEDGER';
-  const accountTitle = selectedBank
+  const resolvedClosing =
+    closingBalance ?? (isCashSelected ? cashBal : selectedBank ? selectedBank.current_balance : bankBal);
+  const accountTitle = isCashSelected
+    ? 'Cash in Hand Passbook'
+    : selectedBank
     ? `${selectedBank.bank_name}${
         selectedBank.account_number
           ? ` (A/C ••${selectedBank.account_number.slice(-4)})`
@@ -109,7 +120,11 @@ export const BankStatementPrintDocument: React.FC<BankStatementPrintDocumentProp
           <div className="flex items-center justify-end gap-2 mb-1">
             <img src="/simplify-logo.png" alt="Simplify" className="h-4 w-auto object-contain opacity-90" />
             <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-white text-slate-700 shadow-2xs">
-              {isLedger ? 'Bank Passbook Statement' : 'Contra Transfers Statement'}
+              {isLedger
+                ? isCashSelected
+                  ? 'Cash Passbook Statement'
+                  : 'Bank Passbook Statement'
+                : 'Contra Transfers Statement'}
             </span>
           </div>
           <div className="text-xs font-bold text-slate-900 mt-1">{accountTitle}</div>
@@ -167,22 +182,18 @@ export const BankStatementPrintDocument: React.FC<BankStatementPrintDocumentProp
           <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-1">
             <div className="flex items-center justify-between text-xs">
               <span className="font-bold uppercase tracking-wider text-[10px] text-slate-500">
-                Net Cash Flow
+                Opening Balance
               </span>
               <div className="w-6 h-6 rounded-md bg-slate-100 flex items-center justify-center text-slate-700">
                 <Repeat className="w-3.5 h-3.5" />
               </div>
             </div>
             <div>
-              <div
-                className={`text-lg font-black tabular-nums ${
-                  netFlow >= 0 ? 'text-emerald-600' : 'text-rose-600'
-                }`}
-              >
-                {netFlow >= 0 ? '+' : '-'}₹{formatINR(Math.abs(netFlow)).replace('₹', '')}
+              <div className="text-lg font-black tabular-nums text-slate-900">
+                ₹{formatINR(openingBalance).replace('₹', '')}
               </div>
               <span className="text-[10px] font-medium text-slate-400 mt-0.5 block">
-                Net period movement
+                Excluded from Money In / Out
               </span>
             </div>
           </div>
@@ -190,7 +201,7 @@ export const BankStatementPrintDocument: React.FC<BankStatementPrintDocumentProp
           <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-1">
             <div className="flex items-center justify-between text-xs">
               <span className="font-bold uppercase tracking-wider text-[10px] text-slate-500">
-                {selectedBank ? 'Account Balance' : 'Total Bank Balance'}
+                Closing Balance
               </span>
               <div className="w-6 h-6 rounded-md bg-teal-50 flex items-center justify-center text-[#0F766E]">
                 <Landmark className="w-3.5 h-3.5" />
@@ -198,10 +209,10 @@ export const BankStatementPrintDocument: React.FC<BankStatementPrintDocumentProp
             </div>
             <div>
               <div className="text-lg font-black text-slate-900 tabular-nums">
-                ₹{formatINR(selectedBank ? selectedBank.current_balance : bankBal).replace('₹', '')}
+                ₹{formatINR(resolvedClosing).replace('₹', '')}
               </div>
               <span className="text-[10px] font-medium text-slate-400 mt-0.5 block">
-                Available liquid balance
+                Closing period balance
               </span>
             </div>
           </div>
@@ -272,12 +283,13 @@ export const BankStatementPrintDocument: React.FC<BankStatementPrintDocumentProp
                   </tr>
                 ) : (
                   entries.map((e, idx) => {
+                    const isOpening = e.txn_type === 'OPENING_BALANCE';
                     const isIn = e.direction === 'IN';
                     const { title, subtitle } = getEntryParticulars(e);
                     const accountLabel = formatAccountDisplay(e.bank_account_id, e.bank_label);
 
                     return (
-                      <tr key={e.id || idx} className="hover:bg-slate-50/50">
+                      <tr key={e.id || idx} className={isOpening ? 'bg-slate-50/80' : 'hover:bg-slate-50/50'}>
                         <td className="py-2.5 px-2 text-slate-400 tabular-nums">{idx + 1}</td>
                         <td className="py-2.5 px-2.5 text-slate-600 whitespace-nowrap">
                           {formatTxnDate(e.txn_date)}
@@ -292,7 +304,7 @@ export const BankStatementPrintDocument: React.FC<BankStatementPrintDocumentProp
                           </span>
                         </td>
                         <td className="py-2.5 px-3 text-right tabular-nums">
-                          {isIn ? (
+                          {!isOpening && isIn ? (
                             <span className="font-bold text-emerald-600">
                               +₹{formatINR(e.in_amount).replace('₹', '')}
                             </span>
@@ -301,7 +313,7 @@ export const BankStatementPrintDocument: React.FC<BankStatementPrintDocumentProp
                           )}
                         </td>
                         <td className="py-2.5 px-3 text-right tabular-nums">
-                          {!isIn ? (
+                          {!isOpening && !isIn ? (
                             <span className="font-bold text-slate-900">
                               -₹{formatINR(e.out_amount).replace('₹', '')}
                             </span>

@@ -47,6 +47,8 @@ export interface Database {
           timezone: string;
           plan: string;
           opening_cash_balance: number;
+          opening_cash_date: string | null;
+          opening_cash_notes: string | null;
           created_at: string;
           created_by: string | null;
           updated_at: string;
@@ -483,6 +485,8 @@ export interface Database {
           ifsc: string | null;
           upi_id: string | null;
           opening_balance: number;
+          opening_balance_date: string | null;
+          opening_balance_notes: string | null;
           active: boolean;
           created_at: string;
           created_by: string | null;
@@ -531,6 +535,49 @@ export interface Database {
         };
         Insert: Partial<Database['public']['Tables']['demo_requests']['Row']>;
         Update: Partial<Database['public']['Tables']['demo_requests']['Row']>;
+      };
+      opening_balance_entries: {
+        Row: {
+          id: string;
+          business_id: string;
+          account_type: 'CASH' | 'BANK';
+          bank_account_id: string | null;
+          fy_label: string;
+          effective_date: string;
+          amount: number;
+          entry_source: 'MANUAL' | 'AUTO_FY_ROLLOVER';
+          reference: string | null;
+          notes: string | null;
+          source_fy_label: string | null;
+          created_at: string;
+          created_by: string | null;
+          updated_at: string;
+          updated_by: string | null;
+          deleted_at: string | null;
+          deleted_by: string | null;
+        };
+        Insert: Partial<Database['public']['Tables']['opening_balance_entries']['Row']>;
+        Update: Partial<Database['public']['Tables']['opening_balance_entries']['Row']>;
+      };
+      opening_balance_audit_logs: {
+        Row: {
+          id: string;
+          business_id: string;
+          opening_entry_id: string;
+          account_type: 'CASH' | 'BANK';
+          bank_account_id: string | null;
+          fy_label: string;
+          action: 'CREATE' | 'UPDATE' | 'AUTO_ROLLOVER_CREATE' | 'AUTO_ROLLOVER_RECONCILE';
+          previous_amount: number | null;
+          new_amount: number;
+          previous_effective_date: string | null;
+          new_effective_date: string;
+          reason: string | null;
+          changed_by: string | null;
+          changed_at: string;
+        };
+        Insert: Partial<Database['public']['Tables']['opening_balance_audit_logs']['Row']>;
+        Update: Partial<Database['public']['Tables']['opening_balance_audit_logs']['Row']>;
       };
     };
     Functions: {
@@ -625,6 +672,30 @@ export interface Database {
       verify_privacy_pin: {
         Args: { pin: string };
         Returns: boolean;
+      };
+      set_cash_opening_balance: {
+        Args: { payload: Json };
+        Returns: Json;
+      };
+      save_bank_account: {
+        Args: { payload: Json };
+        Returns: Json;
+      };
+      run_fy_rollover: {
+        Args: { p_target_fy?: string | null };
+        Returns: Json;
+      };
+      cash_bank_summary: {
+        Args: { p_from_date?: string | null; p_to_date?: string | null };
+        Returns: Json;
+      };
+      bank_ledger: {
+        Args: { p_bank_account_id?: string | null; p_from_date?: string | null; p_to_date?: string | null };
+        Returns: Json;
+      };
+      cash_ledger: {
+        Args: { p_from_date?: string | null; p_to_date?: string | null };
+        Returns: Json;
       };
     };
   };

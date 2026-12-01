@@ -40,6 +40,7 @@ import { FilterChips } from '../components/mobile/FilterChips';
 type ReportTab =
   | 'pnl'
   | 'ledger'
+  | 'cash_bank'
   | 'invoices'
   | 'receipts'
   | 'payments'
@@ -274,6 +275,8 @@ export const ReportsPage: React.FC = () => {
         return ledgerSubTab === 'customer'
           ? 'Customer Ledger & Balances'
           : 'Vendor Ledger & Supplier Payments';
+      case 'cash_bank':
+        return 'Cash & Bank Opening & Closing Balances';
       case 'invoices':
         return invoiceStatusFilter === 'ALL'
           ? 'Bills & Invoices Register'
@@ -598,6 +601,7 @@ export const ReportsPage: React.FC = () => {
           tabs={[
             { value: 'pnl', label: 'P&L' },
             { value: 'ledger', label: 'Ledgers' },
+            { value: 'cash_bank', label: 'Cash & Bank' },
             { value: 'invoices', label: 'Bills' },
             { value: 'receipts', label: 'Receipts' },
             { value: 'payments', label: 'Payments' },
@@ -629,6 +633,7 @@ export const ReportsPage: React.FC = () => {
           <TabsList className="w-full flex-wrap h-auto gap-1 border-0 border-b-0">
             <TabsTrigger value="pnl" className="flex-1 min-w-[70px]">P&amp;L</TabsTrigger>
             <TabsTrigger value="ledger" className="flex-1 min-w-[90px]">Ledgers</TabsTrigger>
+            <TabsTrigger value="cash_bank" className="flex-1 min-w-[95px]">Cash &amp; Bank</TabsTrigger>
             <TabsTrigger value="invoices" className="flex-1 min-w-[70px]">Bills</TabsTrigger>
             <TabsTrigger value="receipts" className="flex-1 min-w-[75px]">Receipts</TabsTrigger>
             <TabsTrigger value="payments" className="flex-1 min-w-[75px]">Payments</TabsTrigger>
@@ -2085,6 +2090,170 @@ export const ReportsPage: React.FC = () => {
                       ))
                     )}
                   </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* 11. CASH & BANK OPENING / CLOSING BALANCES REPORT */}
+          {activeTab === 'cash_bank' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <Card className="p-4 border border-slate-200/90 rounded-2xl bg-white shadow-2xs">
+                  <div className="text-xs text-slate-500 font-medium">Total Opening Balance</div>
+                  <div className="text-xl font-bold text-slate-900 tabular-nums mt-1">
+                    {formatINR(reportData.total_opening_balance || 0)}
+                  </div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">Excluded from Profit &amp; Loss</div>
+                </Card>
+
+                <Card className="p-4 border border-slate-200/90 rounded-2xl bg-white shadow-2xs">
+                  <div className="text-xs text-slate-500 font-medium">Period Money In</div>
+                  <div className="text-xl font-bold text-emerald-600 tabular-nums mt-1">
+                    +{formatINR(reportData.total_in || 0)}
+                  </div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">Receipts &amp; deposits</div>
+                </Card>
+
+                <Card className="p-4 border border-slate-200/90 rounded-2xl bg-white shadow-2xs">
+                  <div className="text-xs text-slate-500 font-medium">Period Money Out</div>
+                  <div className="text-xl font-bold text-slate-900 tabular-nums mt-1">
+                    -{formatINR(reportData.total_out || 0)}
+                  </div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">Expenses, payments &amp; payouts</div>
+                </Card>
+
+                <Card className="p-4 border border-slate-200/90 rounded-2xl bg-white shadow-2xs">
+                  <div className="text-xs text-slate-500 font-medium">Closing Liquid Funds</div>
+                  <div className="text-xl font-bold text-[#0F766E] tabular-nums mt-1">
+                    {formatINR(reportData.total_closing_balance || 0)}
+                  </div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">Cash + all bank accounts</div>
+                </Card>
+              </div>
+
+              {/* Mobile Cash & Bank Cards (md:hidden) */}
+              <div className="md:hidden space-y-3 print:hidden">
+                {(!reportData.rows || reportData.rows.length === 0) ? (
+                  <div className="p-8 text-center text-slate-400 bg-white rounded-2xl">
+                    No cash or bank accounts found
+                  </div>
+                ) : (
+                  reportData.rows.map((row: any, idx: number) => (
+                    <div key={row.id || `cash-${idx}`} className="bg-white rounded-2xl p-3.5 space-y-2.5 shadow-2xs border border-border/70">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-[15px] font-semibold text-slate-900">{row.account_name}</div>
+                          <div className="text-[12px] text-slate-500">
+                            {row.sub_label} &middot; {row.entry_source === 'AUTO_FY_ROLLOVER' ? 'FY Rollover' : 'Manual'}
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="text-[16px] font-bold text-slate-900 tabular-nums">
+                            {formatINR(row.closing_balance || 0)}
+                          </div>
+                          <span className="text-[11px] text-slate-400 font-medium">Closing</span>
+                        </div>
+                      </div>
+                      <div className="pt-2 border-t border-slate-100 grid grid-cols-3 gap-1 text-[11px] text-slate-600">
+                        <div>
+                          <span className="text-slate-400 block text-[10px]">Opening ({row.effective_date ? formatDate(row.effective_date) : '—'})</span>
+                          <span className="font-semibold tabular-nums">{formatINR(row.opening_balance || 0)}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block text-[10px]">Money In</span>
+                          <span className="font-semibold text-emerald-600 tabular-nums">+{formatINR(row.total_in || 0)}</span>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-slate-400 block text-[10px]">Money Out</span>
+                          <span className="font-semibold text-slate-800 tabular-nums">-{formatINR(row.total_out || 0)}</span>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Desktop Cash & Bank Balances Table (hidden md:block) */}
+              <div className="hidden md:block print:block bg-white rounded-2xl border-0 overflow-x-auto shadow-2xs">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-100 text-[10px] tracking-wider font-semibold">
+                    <tr>
+                      <th className="px-3.5 py-2.5">Account</th>
+                      <th className="px-3.5 py-2.5">Opening Source</th>
+                      <th className="px-3.5 py-2.5">Effective Date</th>
+                      <th className="px-3.5 py-2.5 text-right">Opening Balance</th>
+                      <th className="px-3.5 py-2.5 text-right">Money In (+)</th>
+                      <th className="px-3.5 py-2.5 text-right">Money Out (-)</th>
+                      <th className="px-3.5 py-2.5 text-right">Closing Balance</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(!reportData.rows || reportData.rows.length === 0) ? (
+                      <tr>
+                        <td colSpan={7} className="py-8 text-center text-slate-400">
+                          No cash or bank accounts found
+                        </td>
+                      </tr>
+                    ) : (
+                      reportData.rows.map((row: any, idx: number) => (
+                        <tr key={row.id || `cash-${idx}`} className="hover:bg-slate-50/50 transition-colors">
+                          <td className="px-3.5 py-2.5">
+                            <div className="font-semibold text-slate-900">{row.account_name}</div>
+                            {row.sub_label && <div className="text-[11px] text-slate-400">{row.sub_label}</div>}
+                          </td>
+                          <td className="px-3.5 py-2.5 whitespace-nowrap">
+                            <span
+                              className={clsx(
+                                'inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-semibold',
+                                row.entry_source === 'AUTO_FY_ROLLOVER'
+                                  ? 'bg-teal-50 text-[#0F766E]'
+                                  : 'bg-slate-100 text-slate-700'
+                              )}
+                            >
+                              {row.entry_source === 'AUTO_FY_ROLLOVER' ? 'FY Rollover' : 'Manual'}
+                            </span>
+                          </td>
+                          <td className="px-3.5 py-2.5 text-slate-600 whitespace-nowrap">
+                            {row.effective_date ? formatDate(row.effective_date) : '—'}
+                          </td>
+                          <td className="px-3.5 py-2.5 text-right font-semibold text-slate-700 tabular-nums whitespace-nowrap">
+                            {formatINR(row.opening_balance || 0)}
+                          </td>
+                          <td className="px-3.5 py-2.5 text-right font-semibold text-emerald-600 tabular-nums whitespace-nowrap">
+                            +{formatINR(row.total_in || 0)}
+                          </td>
+                          <td className="px-3.5 py-2.5 text-right font-semibold text-slate-700 tabular-nums whitespace-nowrap">
+                            -{formatINR(row.total_out || 0)}
+                          </td>
+                          <td className="px-3.5 py-2.5 text-right font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                            {formatINR(row.closing_balance || 0)}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                  {reportData.rows && reportData.rows.length > 0 && (
+                    <tfoot className="bg-slate-50/90 border-t border-slate-200 font-bold text-xs">
+                      <tr>
+                        <td colSpan={3} className="px-3.5 py-2.5 text-slate-700 uppercase text-[10px]">
+                          Total Liquid Funds ({reportData.rows.length} accounts)
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right text-slate-900 tabular-nums">
+                          {formatINR(reportData.total_opening_balance || 0)}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right text-emerald-600 tabular-nums">
+                          +{formatINR(reportData.total_in || 0)}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right text-slate-900 tabular-nums">
+                          -{formatINR(reportData.total_out || 0)}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right text-[#0F766E] tabular-nums">
+                          {formatINR(reportData.total_closing_balance || 0)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  )}
                 </table>
               </div>
             </div>

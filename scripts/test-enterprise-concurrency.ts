@@ -742,8 +742,102 @@ async function runScenarioTests() {
   }
   console.log('✅ TEST 9 PASSED: record_loan_repayment idempotency verified; retry returned cached result with zero duplicate payments or expenses.');
 
+  // --------------------------------------------------------------------------
+  // TEST 10: Simultaneous Financial Year Rollover Concurrency Safety
+  // --------------------------------------------------------------------------
+  console.log('\n--- TEST 10: 6 Simultaneous Concurrent FY Rollover Executions (No Duplicate Opening Entries) ---');
+  const setupObClient = createDbClient();
+  await setupObClient.connect();
+  let expectedCashClosing = 0;
+  let expectedBankAClosing = 0;
+  let expectedBankBClosing = 0;
+
+  try {
+    await setupObClient.query(`SET ROLE authenticated;`);
+    await setupObClient.query(`SELECT set_config('request.jwt.claim.sub', $1, false);`, [ownerUserId]);
+    await setupObClient.query(`SELECT set_config('request.jwt.claim.role', 'authenticated', false);`);
+
+    // Configure Cash opening balance explicitly and inspect exact closing of current FY (2026-27)
+    await setupObClient.query(`
+      SELECT public.set_cash_opening_balance(jsonb_build_object(
+        'amount', 7500.00,
+        'effective_date', '2026-04-01',
+        'notes', 'Concurrency test cash opening'
+      ));
+    `);
+
+    const prevSummaryRes = await setupObClient.query(`SELECT public.cash_bank_summary('2026-04-01', '2027-03-31') as s;`);
+    const prevSummary = prevSummaryRes.rows[0].s;
+    expectedCashClosing = parseFloat(prevSummary.cash_in_hand.current_balance);
+    const banks26 = prevSummary.bank_accounts as Array<{ id: string; current_balance: number }>;
+    expectedBankAClosing = parseFloat(String(banks26.find(b => b.id === bankAId)?.current_balance ?? 0));
+    expectedBankBClosing = parseFloat(String(banks26.find(b => b.id === bankBId)?.current_balance ?? 0));
+  } finally {
+    await setupObClient.end();
+  }
+
+  const CONCURRENT_ROLLOVERS = 6;
+  const rolloverResults = await Promise.all(
+    Array.from({ length: CONCURRENT_ROLLOVERS }, async () => {
+      const client = createDbClient();
+      await client.connect();
+      try {
+        await client.query(`SET ROLE authenticated;`);
+        await client.query(`SELECT set_config('request.jwt.claim.sub', $1, false);`, [ownerUserId]);
+        await client.query(`SELECT set_config('request.jwt.claim.role', 'authenticated', false);`);
+        const r = await client.query(`SELECT public.run_fy_rollover('2027-28') as res;`);
+        return r.rows[0].res as { created_count: number; updated_count: number };
+      } finally {
+        await client.end();
+      }
+    })
+  );
+
+  const totalCreatedAcrossWorkers = rolloverResults.reduce((sum, r) => sum + Number(r.created_count || 0), 0);
+  if (totalCreatedAcrossWorkers !== 3) {
+    throw new Error(`TEST 10 FAILED: Expected total created_count=3 across 6 concurrent workers (1 Cash + 2 Banks), got ${totalCreatedAcrossWorkers}`);
+  }
+
+  const verifyObClient = createDbClient();
+  await verifyObClient.connect();
+  try {
+    await verifyObClient.query(`SET ROLE authenticated;`);
+    await verifyObClient.query(`SELECT set_config('request.jwt.claim.sub', $1, false);`, [ownerUserId]);
+    await verifyObClient.query(`SELECT set_config('request.jwt.claim.role', 'authenticated', false);`);
+
+    const obEntriesRes = await verifyObClient.query(`
+      SELECT account_type, bank_account_id, amount, entry_source, effective_date::text
+      FROM public.opening_balance_entries
+      WHERE fy_label = '2027-28' AND deleted_at IS NULL
+      ORDER BY account_type, bank_account_id;
+    `);
+    if (obEntriesRes.rows.length !== 3) {
+      throw new Error(`TEST 10 FAILED: Expected exactly 3 opening entries for 2027-28, got ${obEntriesRes.rows.length}`);
+    }
+
+    const nextSummaryRes = await verifyObClient.query(`SELECT public.cash_bank_summary('2027-04-01', '2028-03-31') as s;`);
+    const nextSummary = nextSummaryRes.rows[0].s;
+    const nextCashOpen = parseFloat(nextSummary.cash_in_hand.opening_balance);
+    const banks27 = nextSummary.bank_accounts as Array<{ id: string; opening_balance: number }>;
+    const nextBankAOpen = parseFloat(String(banks27.find(b => b.id === bankAId)?.opening_balance ?? 0));
+    const nextBankBOpen = parseFloat(String(banks27.find(b => b.id === bankBId)?.opening_balance ?? 0));
+
+    if (
+      Math.abs(nextCashOpen - expectedCashClosing) > 0.01 ||
+      Math.abs(nextBankAOpen - expectedBankAClosing) > 0.01 ||
+      Math.abs(nextBankBOpen - expectedBankBClosing) > 0.01
+    ) {
+      throw new Error(
+        `TEST 10 FAILED: Rollover balance mismatch! Cash ${expectedCashClosing}->${nextCashOpen}, BankA ${expectedBankAClosing}->${nextBankAOpen}, BankB ${expectedBankBClosing}->${nextBankBOpen}`
+      );
+    }
+  } finally {
+    await verifyObClient.end();
+  }
+  console.log('✅ TEST 10 PASSED: 6 concurrent FY rollovers produced exactly 3 entries with zero duplicates and 100% closing->opening reconciliation.');
+
   console.log('\n========================================================================');
-  console.log('ALL ENTERPRISE MULTI-DEVICE & CONCURRENCY SAFETY TESTS PASSED! (9/9)');
+  console.log('ALL ENTERPRISE MULTI-DEVICE & CONCURRENCY SAFETY TESTS PASSED! (10/10)');
   console.log('========================================================================\n');
 }
 

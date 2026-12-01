@@ -125,6 +125,7 @@ export async function buildReportWorkbook({
   else if (targetTab === 'loans') sheetName = 'Capital Loans';
   else if (targetTab === 'jobs') sheetName = 'Jobs Register';
   else if (targetTab === 'commission') sheetName = 'Staff Commission';
+  else if (targetTab === 'cash_bank') sheetName = 'Cash & Bank Balances';
 
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'SIMPLIFY SaaS';
@@ -481,6 +482,40 @@ export async function buildReportWorkbook({
         num(r.amount),
         r.earned_at ? formatDate(r.earned_at) : 'In Progress',
         r.status || 'UPCOMING',
+      ]);
+    });
+  } else if (targetTab === 'cash_bank') {
+    kpiMetrics = [
+      { label: 'Total Opening Balance', value: num(reportData.total_opening_balance), isCurrency: true },
+      { label: 'Period Money In', value: num(reportData.total_in), isCurrency: true },
+      { label: 'Period Money Out', value: num(reportData.total_out), isCurrency: true },
+      { label: 'Closing Liquid Funds', value: num(reportData.total_closing_balance), isCurrency: true },
+    ];
+
+    tableHeaders = [
+      'Account',
+      'Details',
+      'Opening Source',
+      'Effective Date',
+      'Opening Balance',
+      'Money In',
+      'Money Out',
+      'Closing Balance',
+    ];
+    numAlignments = ['left', 'left', 'center', 'center', 'right', 'right', 'right', 'right'];
+    isCurrencyCol = [false, false, false, false, true, true, true, true];
+    isNumericCol = [false, false, false, false, true, true, true, true];
+
+    (reportData.rows || []).forEach((r: any) => {
+      tableRows.push([
+        r.account_name,
+        r.sub_label || '—',
+        r.entry_source === 'AUTO_FY_ROLLOVER' ? 'FY Rollover' : 'Manual',
+        r.effective_date ? formatDate(r.effective_date) : '—',
+        num(r.opening_balance),
+        num(r.total_in),
+        num(r.total_out),
+        num(r.closing_balance),
       ]);
     });
   }
