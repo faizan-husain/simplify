@@ -13,6 +13,10 @@ import { JobDetailModal } from '../components/jobs/JobDetailModal';
 import { ConfigurePayTypeModal } from '../components/staff/ConfigurePayTypeModal';
 import { PayStaffModal } from '../components/staff/PayStaffModal';
 import { StaffEarningsStatement } from '../components/staff/StaffEarningsStatement';
+import { PDF_ENGINE } from '../components/documents/pdfExport';
+import { renderPdf } from '../components/documents/pdf/render';
+import { savePdf, printPdf, buildPdfFilename } from '../components/documents/pdf/actions';
+import { simplifyScriptLogo } from '../components/documents/pdf/assets';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { FilterChips } from '../components/mobile/FilterChips';
 import {
@@ -234,10 +238,10 @@ export const StaffDetailPage: React.FC = () => {
       period === 'TODAY'
         ? 'Today'
         : period === 'THIS_MONTH'
-        ? 'This Month'
-        : period === 'THIS_FY'
-        ? 'This Financial Year'
-        : 'All Time';
+          ? 'This Month'
+          : period === 'THIS_FY'
+            ? 'This Financial Year'
+            : 'All Time';
 
     let msg = `*Staff Statement · ${bizName}*\n`;
     msg += `Staff: *${staffInfo.name}*\n`;
@@ -262,11 +266,62 @@ export const StaffDetailPage: React.FC = () => {
     window.open(waUrl, '_blank');
   };
 
-  const handleExportPDF = () => {
+  const buildStaffPdfBlob = async (): Promise<Blob> => {
+    const [{ StatementPdf, buildStaffAccountStatementProps }, simplifyLogo] = await Promise.all([
+      import('../components/documents/pdf/templates/StatementPdf'),
+      simplifyScriptLogo(),
+    ]);
+    const periodLabel =
+      period === 'TODAY'
+        ? 'Today'
+        : period === 'THIS_MONTH'
+          ? 'This Month'
+          : period === 'THIS_FY'
+            ? 'This Financial Year'
+            : 'All Time';
+
+    const props = buildStaffAccountStatementProps({
+      business,
+      staffInfo,
+      periodLabel,
+      totalDue,
+      totalPaid,
+      balancePayable,
+      upcomingComm,
+      isSalaried,
+      monthlySalary,
+      entries: commissionData.entries || [],
+      payouts: commissionData.payouts || [],
+      salaryMonths: commissionData.salary_months || [],
+    });
+    return await renderPdf(<StatementPdf {...props} simplifyLogo={simplifyLogo} />);
+  };
+
+  const handleExportPDF = async () => {
+    if (PDF_ENGINE === 'react-pdf') {
+      try {
+        const blob = await buildStaffPdfBlob();
+        await savePdf(blob, buildPdfFilename('Staff-Statement', staffInfo?.name, business?.name));
+        showToast('Staff statement PDF saved', 'success');
+      } catch (err: any) {
+        showToast('Failed to export PDF: ' + err.message, 'error');
+      }
+      return;
+    }
     handlePrint();
   };
 
-  const handlePrint = () => {
+  const handlePrint = async () => {
+    if (PDF_ENGINE === 'react-pdf') {
+      try {
+        const blob = await buildStaffPdfBlob();
+        printPdf(blob);
+      } catch (err: any) {
+        showToast('Failed to print PDF: ' + err.message, 'error');
+      }
+      return;
+    }
+
     if (activeTab === 'history') {
       document.body.classList.add('printing-staff-fy-active');
       const cleanup = () => {
@@ -318,11 +373,10 @@ export const StaffDetailPage: React.FC = () => {
                   {staffInfo?.name}
                 </h1>
                 <span
-                  className={`inline-flex items-center text-[11px] font-semibold px-2.5 py-0.5 rounded-full border-0 ${
-                    isSalaried
+                  className={`inline-flex items-center text-[11px] font-semibold px-2.5 py-0.5 rounded-full border-0 ${isSalaried
                       ? 'bg-blue-50 text-blue-700'
                       : 'bg-emerald-50 text-emerald-700'
-                  }`}
+                    }`}
                 >
                   {isSalaried
                     ? `Fixed Salary ₹${monthlySalary.toLocaleString('en-IN')}/mo`
@@ -456,13 +510,12 @@ export const StaffDetailPage: React.FC = () => {
               {balancePayable < 0 ? 'Advance Given' : 'Balance Payable'}
             </span>
             <div
-              className={`text-2xl font-black tabular-nums tracking-tight ${
-                balancePayable > 0
+              className={`text-2xl font-black tabular-nums tracking-tight ${balancePayable > 0
                   ? 'text-rose-600'
                   : balancePayable < 0
-                  ? 'text-blue-600'
-                  : 'text-slate-900'
-              }`}
+                    ? 'text-blue-600'
+                    : 'text-slate-900'
+                }`}
             >
               {balancePayable < 0
                 ? `Adv ₹${Math.abs(balancePayable).toLocaleString('en-IN')}`
@@ -532,13 +585,12 @@ export const StaffDetailPage: React.FC = () => {
               {balancePayable < 0 ? 'Advance Given' : 'Balance Payable'}
             </span>
             <div
-              className={`text-2xl sm:text-3xl lg:text-4xl font-black tabular-nums tracking-tight mt-0.5 ${
-                balancePayable > 0
+              className={`text-2xl sm:text-3xl lg:text-4xl font-black tabular-nums tracking-tight mt-0.5 ${balancePayable > 0
                   ? 'text-rose-600'
                   : balancePayable < 0
-                  ? 'text-blue-600'
-                  : 'text-slate-900'
-              }`}
+                    ? 'text-blue-600'
+                    : 'text-slate-900'
+                }`}
             >
               {balancePayable < 0
                 ? `Adv ₹${Math.abs(balancePayable).toLocaleString('en-IN')}`
@@ -572,42 +624,42 @@ export const StaffDetailPage: React.FC = () => {
           options={
             isSalaried
               ? [
-                  {
-                    value: 'salary_months',
-                    label: 'Salary',
-                    count: commissionData.salary_months?.length || 0,
-                  },
-                  {
-                    value: 'jobs',
-                    label: 'Jobs',
-                    count: commissionData.entries?.length || 0,
-                  },
-                  {
-                    value: 'payments',
-                    label: 'Payments',
-                    count: commissionData.payouts?.length || 0,
-                  },
-                  {
-                    value: 'history',
-                    label: 'Statement',
-                  },
-                ]
+                {
+                  value: 'salary_months',
+                  label: 'Salary',
+                  count: commissionData.salary_months?.length || 0,
+                },
+                {
+                  value: 'jobs',
+                  label: 'Jobs',
+                  count: commissionData.entries?.length || 0,
+                },
+                {
+                  value: 'payments',
+                  label: 'Payments',
+                  count: commissionData.payouts?.length || 0,
+                },
+                {
+                  value: 'history',
+                  label: 'Statement',
+                },
+              ]
               : [
-                  {
-                    value: 'jobs',
-                    label: 'Jobs',
-                    count: commissionData.entries?.length || 0,
-                  },
-                  {
-                    value: 'payments',
-                    label: 'Payments',
-                    count: commissionData.payouts?.length || 0,
-                  },
-                  {
-                    value: 'history',
-                    label: 'Statement',
-                  },
-                ]
+                {
+                  value: 'jobs',
+                  label: 'Jobs',
+                  count: commissionData.entries?.length || 0,
+                },
+                {
+                  value: 'payments',
+                  label: 'Payments',
+                  count: commissionData.payouts?.length || 0,
+                },
+                {
+                  value: 'history',
+                  label: 'Statement',
+                },
+              ]
           }
           value={activeTab}
           onChange={(val: string) => {
@@ -640,39 +692,39 @@ export const StaffDetailPage: React.FC = () => {
             options={
               isSalaried
                 ? [
-                    {
-                      value: 'salary_months',
-                      label: `Salary Months (${commissionData.salary_months?.length || 0})`,
-                    },
-                    {
-                      value: 'jobs',
-                      label: `Jobs Done (${commissionData.entries?.length || 0})`,
-                    },
-                    {
-                      value: 'payments',
-                      label: `Payments History (${commissionData.payouts?.length || 0})`,
-                    },
-                    {
-                      value: 'history',
-                      label: 'Monthly & FY Statement',
-                      icon: <BarChart3 className="w-3.5 h-3.5" />,
-                    },
-                  ]
+                  {
+                    value: 'salary_months',
+                    label: `Salary Months (${commissionData.salary_months?.length || 0})`,
+                  },
+                  {
+                    value: 'jobs',
+                    label: `Jobs Done (${commissionData.entries?.length || 0})`,
+                  },
+                  {
+                    value: 'payments',
+                    label: `Payments History (${commissionData.payouts?.length || 0})`,
+                  },
+                  {
+                    value: 'history',
+                    label: 'Monthly & FY Statement',
+                    icon: <BarChart3 className="w-3.5 h-3.5" />,
+                  },
+                ]
                 : [
-                    {
-                      value: 'jobs',
-                      label: `Completed Jobs (${commissionData.entries?.length || 0})`,
-                    },
-                    {
-                      value: 'payments',
-                      label: `Payments History (${commissionData.payouts?.length || 0})`,
-                    },
-                    {
-                      value: 'history',
-                      label: 'Monthly & FY Statement',
-                      icon: <BarChart3 className="w-3.5 h-3.5" />,
-                    },
-                  ]
+                  {
+                    value: 'jobs',
+                    label: `Completed Jobs (${commissionData.entries?.length || 0})`,
+                  },
+                  {
+                    value: 'payments',
+                    label: `Payments History (${commissionData.payouts?.length || 0})`,
+                  },
+                  {
+                    value: 'history',
+                    label: 'Monthly & FY Statement',
+                    icon: <BarChart3 className="w-3.5 h-3.5" />,
+                  },
+                ]
             }
           />
         </div>
@@ -814,118 +866,118 @@ export const StaffDetailPage: React.FC = () => {
 
               {/* Desktop Jobs Table (hidden md:block) */}
               <div className="hidden md:block overflow-x-auto pb-2">
-              <div className="min-w-[760px] md:min-w-0 space-y-1.5">
-                {paginatedJobs.map((job) => (
-                <div
-                  key={job.job_id || job.commission_id}
-                  onClick={() => {
-                    setSelectedJobId(job.job_id);
-                    setJobModalOpen(true);
-                  }}
-                  className="flex items-center gap-2 sm:gap-2.5 px-3 py-2 bg-white border-0 shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)] hover:shadow-[0_4px_16px_rgba(0,0,0,0.08)] hover:-translate-y-0.5 rounded-xl transition-all cursor-pointer group select-none"
-                >
-                  {/* 1. Bill Icon */}
-                  <div className="w-6 h-6 rounded-md bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                    <FileText className="w-3.5 h-3.5" />
-                  </div>
+                <div className="min-w-[760px] md:min-w-0 space-y-1.5">
+                  {paginatedJobs.map((job) => (
+                    <div
+                      key={job.job_id || job.commission_id}
+                      onClick={() => {
+                        setSelectedJobId(job.job_id);
+                        setJobModalOpen(true);
+                      }}
+                      className="flex items-center gap-2 sm:gap-2.5 px-3 py-2 bg-white border-0 shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)] hover:shadow-[0_4px_16px_rgba(0,0,0,0.08)] hover:-translate-y-0.5 rounded-xl transition-all cursor-pointer group select-none"
+                    >
+                      {/* 1. Bill Icon */}
+                      <div className="w-6 h-6 rounded-md bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                        <FileText className="w-3.5 h-3.5" />
+                      </div>
 
-                  {/* 2. Bill Number */}
-                  <div className="w-[72px] shrink-0">
-                    <span className="text-xs sm:text-sm font-bold font-mono text-slate-900 block truncate">
-                      {job.invoice_number || 'INV'}
-                    </span>
-                  </div>
+                      {/* 2. Bill Number */}
+                      <div className="w-[72px] shrink-0">
+                        <span className="text-xs sm:text-sm font-bold font-mono text-slate-900 block truncate">
+                          {job.invoice_number || 'INV'}
+                        </span>
+                      </div>
 
-                  {/* 3. Completed Badge */}
-                  <div className="w-[74px] shrink-0 flex items-center justify-center">
-                    <span className="inline-flex items-center justify-center w-[74px] py-0.5 text-[10.5px] font-bold rounded-md bg-emerald-50 text-emerald-700 shrink-0">
-                      Completed
-                    </span>
-                  </div>
+                      {/* 3. Completed Badge */}
+                      <div className="w-[74px] shrink-0 flex items-center justify-center">
+                        <span className="inline-flex items-center justify-center w-[74px] py-0.5 text-[10.5px] font-bold rounded-md bg-emerald-50 text-emerald-700 shrink-0">
+                          Completed
+                        </span>
+                      </div>
 
-                  {/* 4. Divider */}
-                  <div className="h-3.5 w-px bg-slate-200/90 shrink-0" />
+                      {/* 4. Divider */}
+                      <div className="h-3.5 w-px bg-slate-200/90 shrink-0" />
 
-                  {/* 5. Particulars: Job Type & Applicant Name (flex-1 expands to fill space) */}
-                  <div
-                    className="text-xs sm:text-sm font-normal text-slate-500 truncate flex-1 min-w-0"
-                    title={`${job.job_type_name}${job.applicant_name ? ` (${job.applicant_name})` : ''}`}
-                  >
-                    <span>{job.job_type_name}</span>
-                    {job.applicant_name && (
-                      <span className="ml-1">
-                        ({job.applicant_name})
-                      </span>
-                    )}
-                  </div>
-
-                  {/* 6. Divider before Date */}
-                  <div className="h-3.5 w-px bg-slate-200/90 shrink-0 hidden sm:block" />
-
-                  {/* 7. Date Column (Strict fixed width) */}
-                  <div className="w-[92px] shrink-0 hidden sm:flex items-center gap-1.5 text-xs font-medium text-slate-500 whitespace-nowrap">
-                    <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
-                    <span>{formatDate(job.completed_at || job.invoice_date)}</span>
-                  </div>
-
-                  {/* 8. Divider before Customer */}
-                  <div className="h-3.5 w-px bg-slate-200/90 shrink-0 hidden md:block" />
-
-                  {/* 9. Customer Name & WhatsApp Mobile (Strict fixed width) */}
-                  <div className="w-[130px] shrink-0 hidden md:flex items-center justify-between gap-1.5 min-w-0">
-                    <span className="text-xs font-medium text-slate-700 truncate flex-1 min-w-0" title={job.party_name}>
-                      {job.party_name}
-                    </span>
-                    {job.party_mobile && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          window.open(getWhatsAppUrl(job.party_mobile, `Hi ${job.party_name}`), '_blank');
-                        }}
-                        className="inline-flex items-center text-slate-400 hover:text-emerald-700 transition-colors cursor-pointer shrink-0 p-0.5 rounded hover:bg-emerald-50"
-                        title="Chat on WhatsApp"
+                      {/* 5. Particulars: Job Type & Applicant Name (flex-1 expands to fill space) */}
+                      <div
+                        className="text-xs sm:text-sm font-normal text-slate-500 truncate flex-1 min-w-0"
+                        title={`${job.job_type_name}${job.applicant_name ? ` (${job.applicant_name})` : ''}`}
                       >
-                        <Phone className="w-3 h-3 text-slate-400 hover:text-emerald-600" />
-                      </button>
-                    )}
-                  </div>
+                        <span>{job.job_type_name}</span>
+                        {job.applicant_name && (
+                          <span className="ml-1">
+                            ({job.applicant_name})
+                          </span>
+                        )}
+                      </div>
 
-                  {/* 10. Divider before Job Amount */}
-                  <div className="h-3.5 w-px bg-slate-200/90 shrink-0" />
+                      {/* 6. Divider before Date */}
+                      <div className="h-3.5 w-px bg-slate-200/90 shrink-0 hidden sm:block" />
 
-                  {/* 11. Job Amount (Strict fixed width) */}
-                  <div className="w-[60px] text-right text-xs sm:text-sm font-medium text-slate-600 tabular-nums shrink-0 truncate">
-                    {formatINR(job.job_amount)}
-                  </div>
+                      {/* 7. Date Column (Strict fixed width) */}
+                      <div className="w-[92px] shrink-0 hidden sm:flex items-center gap-1.5 text-xs font-medium text-slate-500 whitespace-nowrap">
+                        <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                        <span>{formatDate(job.completed_at || job.invoice_date)}</span>
+                      </div>
 
-                  {/* 12. Divider before Commission */}
-                  <div className="h-3.5 w-px bg-slate-200/90 shrink-0" />
+                      {/* 8. Divider before Customer */}
+                      <div className="h-3.5 w-px bg-slate-200/90 shrink-0 hidden md:block" />
 
-                  {/* 13. Commission Earned (Strict fixed width) */}
-                  <div className="w-[90px] shrink-0 flex items-center justify-end gap-1 tabular-nums">
-                    {!isSalaried ? (
-                      <>
-                        <span className="text-xs sm:text-sm font-extrabold text-emerald-700 whitespace-nowrap">
-                          +{formatINR(job.commission_amount)}
+                      {/* 9. Customer Name & WhatsApp Mobile (Strict fixed width) */}
+                      <div className="w-[130px] shrink-0 hidden md:flex items-center justify-between gap-1.5 min-w-0">
+                        <span className="text-xs font-medium text-slate-700 truncate flex-1 min-w-0" title={job.party_name}>
+                          {job.party_name}
                         </span>
-                        <span className="text-[11px] font-medium text-slate-400 hidden sm:inline">
-                          ({job.commission_percent}%)
-                        </span>
-                      </>
-                    ) : (
-                      <span className="text-xs font-semibold text-slate-400">
-                        Salaried
-                      </span>
-                    )}
-                  </div>
+                        {job.party_mobile && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              window.open(getWhatsAppUrl(job.party_mobile, `Hi ${job.party_name}`), '_blank');
+                            }}
+                            className="inline-flex items-center text-slate-400 hover:text-emerald-700 transition-colors cursor-pointer shrink-0 p-0.5 rounded hover:bg-emerald-50"
+                            title="Chat on WhatsApp"
+                          >
+                            <Phone className="w-3 h-3 text-slate-400 hover:text-emerald-600" />
+                          </button>
+                        )}
+                      </div>
 
-                  {/* 14. View Chevron */}
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-600 transition-colors shrink-0" />
+                      {/* 10. Divider before Job Amount */}
+                      <div className="h-3.5 w-px bg-slate-200/90 shrink-0" />
+
+                      {/* 11. Job Amount (Strict fixed width) */}
+                      <div className="w-[60px] text-right text-xs sm:text-sm font-medium text-slate-600 tabular-nums shrink-0 truncate">
+                        {formatINR(job.job_amount)}
+                      </div>
+
+                      {/* 12. Divider before Commission */}
+                      <div className="h-3.5 w-px bg-slate-200/90 shrink-0" />
+
+                      {/* 13. Commission Earned (Strict fixed width) */}
+                      <div className="w-[90px] shrink-0 flex items-center justify-end gap-1 tabular-nums">
+                        {!isSalaried ? (
+                          <>
+                            <span className="text-xs sm:text-sm font-extrabold text-emerald-700 whitespace-nowrap">
+                              +{formatINR(job.commission_amount)}
+                            </span>
+                            <span className="text-[11px] font-medium text-slate-400 hidden sm:inline">
+                              ({job.commission_percent}%)
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-xs font-semibold text-slate-400">
+                            Salaried
+                          </span>
+                        )}
+                      </div>
+
+                      {/* 14. View Chevron */}
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-600 transition-colors shrink-0" />
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          </div>
+              </div>
 
               {/* Pagination Controls */}
               {totalPages > 1 && (
@@ -1009,19 +1061,18 @@ export const StaffDetailPage: React.FC = () => {
                       {formatINR(m.amount)}
                     </span>
                     <span
-                      className={`text-[10px] font-semibold uppercase px-2.5 py-0.5 rounded-full border-0 ${
-                        m.paid_in_month >= m.amount
+                      className={`text-[10px] font-semibold uppercase px-2.5 py-0.5 rounded-full border-0 ${m.paid_in_month >= m.amount
                           ? 'bg-emerald-50 text-emerald-700'
                           : m.paid_in_month > 0
-                          ? 'bg-blue-50 text-blue-700'
-                          : 'bg-amber-50 text-amber-700'
-                      }`}
+                            ? 'bg-blue-50 text-blue-700'
+                            : 'bg-amber-50 text-amber-700'
+                        }`}
                     >
                       {m.paid_in_month >= m.amount
                         ? 'PAID'
                         : m.paid_in_month > 0
-                        ? 'PARTIAL'
-                        : 'DUE'}
+                          ? 'PARTIAL'
+                          : 'DUE'}
                     </span>
                   </div>
                 </div>
@@ -1145,10 +1196,10 @@ export const StaffDetailPage: React.FC = () => {
                 period === 'TODAY'
                   ? 'Today'
                   : period === 'THIS_MONTH'
-                  ? 'This Month'
-                  : period === 'THIS_FY'
-                  ? 'This Financial Year'
-                  : 'All Time'
+                    ? 'This Month'
+                    : period === 'THIS_FY'
+                      ? 'This Financial Year'
+                      : 'All Time'
               }
               totalDue={totalDue}
               totalPaid={totalPaid}
@@ -1198,245 +1249,245 @@ const StaffStatementPrintDocument: React.FC<{
   payouts,
   salaryMonths,
 }) => {
-  const totalJobAmt = entries.reduce((acc, j) => acc + Number(j.job_amount || 0), 0);
-  const totalCommAmt = entries.reduce((acc, j) => acc + Number(j.commission_amount || 0), 0);
-  const totalPayoutAmt = payouts.reduce((acc, p) => acc + Number(p.amount || 0), 0);
+    const totalJobAmt = entries.reduce((acc, j) => acc + Number(j.job_amount || 0), 0);
+    const totalCommAmt = entries.reduce((acc, j) => acc + Number(j.commission_amount || 0), 0);
+    const totalPayoutAmt = payouts.reduce((acc, p) => acc + Number(p.amount || 0), 0);
 
-  return (
-    <div className="w-[210mm] min-h-0 p-6 bg-white text-slate-900 font-sans text-xs leading-tight space-y-4">
-      {/* 1. Modern Branding Header */}
-      <div className="p-4 bg-[#EEF0F3] rounded-2xl flex justify-between items-center text-xs">
-        <div className="flex items-start gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-white text-accent flex items-center justify-center shrink-0 shadow-2xs">
-            <Building2 className="w-4 h-4" />
+    return (
+      <div className="w-[210mm] min-h-0 p-6 bg-white text-slate-900 font-sans text-xs leading-tight space-y-4">
+        {/* 1. Modern Branding Header */}
+        <div className="p-4 bg-[#EEF0F3] rounded-2xl flex justify-between items-center text-xs">
+          <div className="flex items-start gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-white text-accent flex items-center justify-center shrink-0 shadow-2xs">
+              <Building2 className="w-4 h-4" />
+            </div>
+            <div>
+              <h1 className="text-sm font-bold text-slate-900 uppercase">
+                {business?.name || 'Simplify Business'}
+              </h1>
+              {business?.address && (
+                <p className="text-[11px] text-slate-500 mt-0.5 max-w-sm whitespace-pre-line">
+                  {business.address}
+                </p>
+              )}
+              <div className="text-[10px] text-slate-400 mt-0.5 flex items-center gap-3">
+                {business?.mobile && <span>Phone: {business.mobile}</span>}
+                {business?.email && <span>Email: {business.email}</span>}
+              </div>
+            </div>
           </div>
-          <div>
-            <h1 className="text-sm font-bold text-slate-900 uppercase">
-              {business?.name || 'Simplify Business'}
-            </h1>
-            {business?.address && (
-              <p className="text-[11px] text-slate-500 mt-0.5 max-w-sm whitespace-pre-line">
-                {business.address}
-              </p>
-            )}
-            <div className="text-[10px] text-slate-400 mt-0.5 flex items-center gap-3">
-              {business?.mobile && <span>Phone: {business.mobile}</span>}
-              {business?.email && <span>Email: {business.email}</span>}
+
+          <div className="text-right">
+            <div className="flex items-center justify-end gap-2 mb-1">
+              <img src="/simplify-logo.png" alt="Simplify" className="h-4 w-auto object-contain opacity-90" />
+              <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-white text-slate-700 shadow-2xs">
+                Staff Statement
+              </span>
+            </div>
+            <div className="text-xs font-bold text-slate-900 mt-1">{staffInfo?.name}</div>
+            <div className="text-[11px] text-slate-500">
+              {staffInfo?.mobile ? `Mobile: ${staffInfo.mobile}` : 'Verified Staff Member'}
+              {isSalaried ? ` · Fixed Salary (₹${monthlySalary.toLocaleString('en-IN')}/mo)` : ' · Commission Based'}
+            </div>
+            <div className="text-[10px] font-semibold text-slate-500 mt-0.5">Scope: {periodLabel}</div>
+          </div>
+        </div>
+
+        {/* 2. Three Luxury Summary Metric Cards */}
+        <div className="grid grid-cols-3 gap-3">
+          <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs">
+            <span className="text-[10px] text-slate-500 uppercase font-bold block">
+              {isSalaried ? 'Total Salary Accrued' : 'Total Commission Earned'}
+            </span>
+            <div className="text-lg font-black text-slate-900 mt-1 tabular-nums">
+              {formatINR(totalDue)}
+            </div>
+          </div>
+
+          <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs">
+            <span className="text-[10px] text-slate-500 uppercase font-bold block">
+              Total Payouts Disbursed
+            </span>
+            <div className="text-lg font-black text-slate-900 mt-1 tabular-nums">
+              {formatINR(totalPaid)}
+            </div>
+          </div>
+
+          <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs">
+            <span className="text-[10px] text-slate-500 uppercase font-bold block">
+              {balancePayable < 0 ? 'Advance Given' : 'Net Balance Payable'}
+            </span>
+            <div className={`text-lg font-black mt-1 tabular-nums ${balancePayable > 0 ? 'text-rose-600' : balancePayable < 0 ? 'text-blue-600' : 'text-slate-900'}`}>
+              {balancePayable < 0 ? `Adv ${formatINR(Math.abs(balancePayable))}` : formatINR(balancePayable)}
             </div>
           </div>
         </div>
 
-        <div className="text-right">
-          <div className="flex items-center justify-end gap-2 mb-1">
-            <img src="/simplify-logo.png" alt="Simplify" className="h-4 w-auto object-contain opacity-90" />
-            <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-white text-slate-700 shadow-2xs">
-              Staff Statement
-            </span>
+        {/* Upcoming note if active - Yellow Borderless */}
+        {!isSalaried && upcomingComm > 0 && (
+          <div className="text-[10.5px] text-amber-800 bg-amber-50/70 border-0 shadow-2xs px-3 py-1.5 rounded-xl flex items-center justify-between">
+            <span>Upcoming Commission (Jobs in progress): <strong>{formatINR(upcomingComm)}</strong></span>
+            <span className="text-slate-500 italic">Accrues upon workflow completion</span>
           </div>
-          <div className="text-xs font-bold text-slate-900 mt-1">{staffInfo?.name}</div>
-          <div className="text-[11px] text-slate-500">
-            {staffInfo?.mobile ? `Mobile: ${staffInfo.mobile}` : 'Verified Staff Member'}
-            {isSalaried ? ` · Fixed Salary (₹${monthlySalary.toLocaleString('en-IN')}/mo)` : ' · Commission Based'}
-          </div>
-          <div className="text-[10px] font-semibold text-slate-500 mt-0.5">Scope: {periodLabel}</div>
-        </div>
-      </div>
+        )}
 
-      {/* 2. Three Luxury Summary Metric Cards */}
-      <div className="grid grid-cols-3 gap-3">
-        <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs">
-          <span className="text-[10px] text-slate-500 uppercase font-bold block">
-            {isSalaried ? 'Total Salary Accrued' : 'Total Commission Earned'}
-          </span>
-          <div className="text-lg font-black text-slate-900 mt-1 tabular-nums">
-            {formatINR(totalDue)}
-          </div>
-        </div>
-
-        <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs">
-          <span className="text-[10px] text-slate-500 uppercase font-bold block">
-            Total Payouts Disbursed
-          </span>
-          <div className="text-lg font-black text-slate-900 mt-1 tabular-nums">
-            {formatINR(totalPaid)}
-          </div>
-        </div>
-
-        <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs">
-          <span className="text-[10px] text-slate-500 uppercase font-bold block">
-            {balancePayable < 0 ? 'Advance Given' : 'Net Balance Payable'}
-          </span>
-          <div className={`text-lg font-black mt-1 tabular-nums ${balancePayable > 0 ? 'text-rose-600' : balancePayable < 0 ? 'text-blue-600' : 'text-slate-900'}`}>
-            {balancePayable < 0 ? `Adv ${formatINR(Math.abs(balancePayable))}` : formatINR(balancePayable)}
-          </div>
-        </div>
-      </div>
-
-      {/* Upcoming note if active - Yellow Borderless */}
-      {!isSalaried && upcomingComm > 0 && (
-        <div className="text-[10.5px] text-amber-800 bg-amber-50/70 border-0 shadow-2xs px-3 py-1.5 rounded-xl flex items-center justify-between">
-          <span>Upcoming Commission (Jobs in progress): <strong>{formatINR(upcomingComm)}</strong></span>
-          <span className="text-slate-500 italic">Accrues upon workflow completion</span>
-        </div>
-      )}
-
-      {/* Monthly Salary Accruals Table for Salaried Staff */}
-      {isSalaried && salaryMonths.length > 0 && (
-        <div className="space-y-1.5 break-inside-avoid">
-          <div className="text-xs font-bold text-slate-800 uppercase tracking-wider pb-1">
-            Monthly Salary Accruals ({salaryMonths.length})
-          </div>
-          <div className="border-0 rounded-2xl overflow-hidden bg-white shadow-2xs">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-semibold tracking-wider border-b border-slate-100">
-                <tr>
-                  <th className="py-2 px-3 font-semibold">Month</th>
-                  <th className="py-2 px-3 text-right font-semibold">Salary Amount</th>
-                  <th className="py-2 px-3 text-right font-semibold">Paid In Month</th>
-                  <th className="py-2 px-3 text-right font-semibold">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-[10.5px]">
-                {salaryMonths.map((m: any, idx: number) => (
-                  <tr key={idx}>
-                    <td className="py-2 px-3 font-semibold text-slate-800">{m.month_label}</td>
-                    <td className="py-2 px-3 text-right tabular-nums text-slate-900 font-bold">{formatINR(m.amount)}</td>
-                    <td className="py-2 px-3 text-right tabular-nums text-slate-700">{formatINR(m.paid_in_month || 0)}</td>
-                    <td className="py-2 px-3 text-right font-bold uppercase text-[10px]">
-                      {m.paid_in_month >= m.amount ? 'PAID' : m.paid_in_month > 0 ? 'PARTIAL' : 'DUE'}
-                    </td>
+        {/* Monthly Salary Accruals Table for Salaried Staff */}
+        {isSalaried && salaryMonths.length > 0 && (
+          <div className="space-y-1.5 break-inside-avoid">
+            <div className="text-xs font-bold text-slate-800 uppercase tracking-wider pb-1">
+              Monthly Salary Accruals ({salaryMonths.length})
+            </div>
+            <div className="border-0 rounded-2xl overflow-hidden bg-white shadow-2xs">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-semibold tracking-wider border-b border-slate-100">
+                  <tr>
+                    <th className="py-2 px-3 font-semibold">Month</th>
+                    <th className="py-2 px-3 text-right font-semibold">Salary Amount</th>
+                    <th className="py-2 px-3 text-right font-semibold">Paid In Month</th>
+                    <th className="py-2 px-3 text-right font-semibold">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-[10.5px]">
+                  {salaryMonths.map((m: any, idx: number) => (
+                    <tr key={idx}>
+                      <td className="py-2 px-3 font-semibold text-slate-800">{m.month_label}</td>
+                      <td className="py-2 px-3 text-right tabular-nums text-slate-900 font-bold">{formatINR(m.amount)}</td>
+                      <td className="py-2 px-3 text-right tabular-nums text-slate-700">{formatINR(m.paid_in_month || 0)}</td>
+                      <td className="py-2 px-3 text-right font-bold uppercase text-[10px]">
+                        {m.paid_in_month >= m.amount ? 'PAID' : m.paid_in_month > 0 ? 'PARTIAL' : 'DUE'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* 4. Completed Jobs Table */}
-      {entries.length > 0 && (
-        <div className="space-y-1.5 break-inside-avoid">
-          <div className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center justify-between pb-1">
-            <span>Completed Jobs & Commission Log ({entries.length})</span>
-            <span className="text-[10px] text-slate-500 font-normal">All amounts in INR (₹)</span>
-          </div>
+        {/* 4. Completed Jobs Table */}
+        {entries.length > 0 && (
+          <div className="space-y-1.5 break-inside-avoid">
+            <div className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center justify-between pb-1">
+              <span>Completed Jobs & Commission Log ({entries.length})</span>
+              <span className="text-[10px] text-slate-500 font-normal">All amounts in INR (₹)</span>
+            </div>
 
-          <div className="border-0 rounded-2xl overflow-hidden bg-white shadow-2xs">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-semibold tracking-wider border-b border-slate-100">
-                <tr>
-                  <th className="py-2 px-2 font-semibold w-8">#</th>
-                  <th className="py-2 px-2.5 font-semibold">Bill #</th>
-                  <th className="py-2 px-2.5 font-semibold">Date</th>
-                  <th className="py-2 px-2.5 font-semibold">Job Type / Applicant</th>
-                  <th className="py-2 px-2.5 font-semibold">Customer</th>
-                  <th className="py-2 px-2.5 text-right font-semibold">Job Amt</th>
-                  {!isSalaried && <th className="py-2 px-2 text-right font-semibold">%</th>}
-                  <th className="py-2 px-2.5 text-right font-semibold">Earned</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-[10.5px]">
-                {entries.map((job, idx) => (
-                  <tr key={idx} className="hover:bg-slate-50/50">
-                    <td className="py-2 px-2 text-slate-400 tabular-nums">{idx + 1}</td>
-                    <td className="py-2 px-2.5 font-mono font-bold text-slate-800">{job.invoice_number}</td>
-                    <td className="py-2 px-2.5 text-slate-600 whitespace-nowrap">
-                      {formatDate(job.completed_at || job.invoice_date)}
-                    </td>
-                    <td className="py-2 px-2.5 font-medium text-slate-900">
-                      {job.job_type_name}
-                      {job.applicant_name && <span className="text-slate-500 ml-1">({job.applicant_name})</span>}
-                    </td>
-                    <td className="py-2 px-2.5 text-slate-600">
-                      {job.party_name}
-                      {job.party_mobile && <span className="text-[10px] text-slate-400 block font-mono">{job.party_mobile}</span>}
-                    </td>
-                    <td className="py-2 px-2.5 text-right tabular-nums text-slate-700">{formatINR(job.job_amount)}</td>
-                    {!isSalaried && <td className="py-2 px-2 text-right tabular-nums text-slate-500">{job.commission_percent}%</td>}
-                    <td className="py-2 px-2.5 text-right tabular-nums font-bold text-slate-900">
-                      {!isSalaried ? formatINR(job.commission_amount) : 'Salaried'}
-                    </td>
+            <div className="border-0 rounded-2xl overflow-hidden bg-white shadow-2xs">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-semibold tracking-wider border-b border-slate-100">
+                  <tr>
+                    <th className="py-2 px-2 font-semibold w-8">#</th>
+                    <th className="py-2 px-2.5 font-semibold">Bill #</th>
+                    <th className="py-2 px-2.5 font-semibold">Date</th>
+                    <th className="py-2 px-2.5 font-semibold">Job Type / Applicant</th>
+                    <th className="py-2 px-2.5 font-semibold">Customer</th>
+                    <th className="py-2 px-2.5 text-right font-semibold">Job Amt</th>
+                    {!isSalaried && <th className="py-2 px-2 text-right font-semibold">%</th>}
+                    <th className="py-2 px-2.5 text-right font-semibold">Earned</th>
                   </tr>
-                ))}
-                <tr className="border-t border-slate-200 font-bold bg-slate-50 text-xs">
-                  <td colSpan={5} className="py-2 px-2.5 text-right uppercase text-[10px]">Total</td>
-                  <td className="py-2 px-2.5 text-right tabular-nums text-slate-900">{formatINR(totalJobAmt)}</td>
-                  {!isSalaried && <td></td>}
-                  <td className="py-2 px-2.5 text-right tabular-nums text-slate-900">{!isSalaried ? formatINR(totalCommAmt) : '—'}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* 5. Payouts History Table */}
-      {payouts.length > 0 && (
-        <div className="space-y-1.5 break-inside-avoid">
-          <div className="text-xs font-bold text-slate-800 uppercase tracking-wider pb-1">
-            Payouts / Disbursements Log ({payouts.length})
-          </div>
-
-          <div className="border-0 rounded-2xl overflow-hidden bg-white shadow-2xs">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-semibold tracking-wider border-b border-slate-100">
-                <tr>
-                  <th className="py-2 px-2 font-semibold w-8">#</th>
-                  <th className="py-2 px-2.5 font-semibold">Date</th>
-                  <th className="py-2 px-2.5 font-semibold">Payment Mode</th>
-                  <th className="py-2 px-2.5 font-semibold">Notes / Reference</th>
-                  <th className="py-2 px-2.5 text-right font-semibold">Amount Paid</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-[10.5px]">
-                {payouts.map((p, idx) => (
-                  <tr key={idx}>
-                    <td className="py-2 px-2 text-slate-400 tabular-nums">{idx + 1}</td>
-                    <td className="py-2 px-2.5 text-slate-700 whitespace-nowrap">{formatDate(p.payout_date)}</td>
-                    <td className="py-2 px-2.5 font-semibold text-slate-800">{p.mode}</td>
-                    <td className="py-2 px-2.5 text-slate-600 italic">{p.notes || '—'}</td>
-                    <td className="py-2 px-2.5 text-right tabular-nums font-bold text-slate-900">{formatINR(p.amount)}</td>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-[10.5px]">
+                  {entries.map((job, idx) => (
+                    <tr key={idx} className="hover:bg-slate-50/50">
+                      <td className="py-2 px-2 text-slate-400 tabular-nums">{idx + 1}</td>
+                      <td className="py-2 px-2.5 font-mono font-bold text-slate-800">{job.invoice_number}</td>
+                      <td className="py-2 px-2.5 text-slate-600 whitespace-nowrap">
+                        {formatDate(job.completed_at || job.invoice_date)}
+                      </td>
+                      <td className="py-2 px-2.5 font-medium text-slate-900">
+                        {job.job_type_name}
+                        {job.applicant_name && <span className="text-slate-500 ml-1">({job.applicant_name})</span>}
+                      </td>
+                      <td className="py-2 px-2.5 text-slate-600">
+                        {job.party_name}
+                        {job.party_mobile && <span className="text-[10px] text-slate-400 block font-mono">{job.party_mobile}</span>}
+                      </td>
+                      <td className="py-2 px-2.5 text-right tabular-nums text-slate-700">{formatINR(job.job_amount)}</td>
+                      {!isSalaried && <td className="py-2 px-2 text-right tabular-nums text-slate-500">{job.commission_percent}%</td>}
+                      <td className="py-2 px-2.5 text-right tabular-nums font-bold text-slate-900">
+                        {!isSalaried ? formatINR(job.commission_amount) : 'Salaried'}
+                      </td>
+                    </tr>
+                  ))}
+                  <tr className="border-t border-slate-200 font-bold bg-slate-50 text-xs">
+                    <td colSpan={5} className="py-2 px-2.5 text-right uppercase text-[10px]">Total</td>
+                    <td className="py-2 px-2.5 text-right tabular-nums text-slate-900">{formatINR(totalJobAmt)}</td>
+                    {!isSalaried && <td></td>}
+                    <td className="py-2 px-2.5 text-right tabular-nums text-slate-900">{!isSalaried ? formatINR(totalCommAmt) : '—'}</td>
                   </tr>
-                ))}
-                <tr className="border-t border-slate-200 font-bold bg-slate-50 text-xs">
-                  <td colSpan={4} className="py-2 px-2.5 text-right uppercase text-[10px]">Total Paid</td>
-                  <td className="py-2 px-2.5 text-right tabular-nums text-slate-900">{formatINR(totalPayoutAmt)}</td>
-                </tr>
-              </tbody>
-            </table>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* 5. Payouts History Table */}
+        {payouts.length > 0 && (
+          <div className="space-y-1.5 break-inside-avoid">
+            <div className="text-xs font-bold text-slate-800 uppercase tracking-wider pb-1">
+              Payouts / Disbursements Log ({payouts.length})
+            </div>
+
+            <div className="border-0 rounded-2xl overflow-hidden bg-white shadow-2xs">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-semibold tracking-wider border-b border-slate-100">
+                  <tr>
+                    <th className="py-2 px-2 font-semibold w-8">#</th>
+                    <th className="py-2 px-2.5 font-semibold">Date</th>
+                    <th className="py-2 px-2.5 font-semibold">Payment Mode</th>
+                    <th className="py-2 px-2.5 font-semibold">Notes / Reference</th>
+                    <th className="py-2 px-2.5 text-right font-semibold">Amount Paid</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-[10.5px]">
+                  {payouts.map((p, idx) => (
+                    <tr key={idx}>
+                      <td className="py-2 px-2 text-slate-400 tabular-nums">{idx + 1}</td>
+                      <td className="py-2 px-2.5 text-slate-700 whitespace-nowrap">{formatDate(p.payout_date)}</td>
+                      <td className="py-2 px-2.5 font-semibold text-slate-800">{p.mode}</td>
+                      <td className="py-2 px-2.5 text-slate-600 italic">{p.notes || '—'}</td>
+                      <td className="py-2 px-2.5 text-right tabular-nums font-bold text-slate-900">{formatINR(p.amount)}</td>
+                    </tr>
+                  ))}
+                  <tr className="border-t border-slate-200 font-bold bg-slate-50 text-xs">
+                    <td colSpan={4} className="py-2 px-2.5 text-right uppercase text-[10px]">Total Paid</td>
+                    <td className="py-2 px-2.5 text-right tabular-nums text-slate-900">{formatINR(totalPayoutAmt)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* 6. Signatures & Footer */}
+        <div className="pt-6 flex justify-between items-end break-inside-avoid">
+          <div className="text-center w-48">
+            <div className="border-t border-slate-300 pt-1 text-xs font-semibold text-slate-700">
+              Staff Signature
+            </div>
+            <div className="text-[10px] text-slate-400">{staffInfo?.name}</div>
+          </div>
+
+          <div className="text-center w-48">
+            <div className="border-t border-slate-300 pt-1 text-xs font-semibold text-slate-700">
+              Authorized Signatory
+            </div>
+            <div className="text-[10px] text-slate-400">{business?.name || 'Simplify'}</div>
           </div>
         </div>
-      )}
 
-      {/* 6. Signatures & Footer */}
-      <div className="pt-6 flex justify-between items-end break-inside-avoid">
-        <div className="text-center w-48">
-          <div className="border-t border-slate-300 pt-1 text-xs font-semibold text-slate-700">
-            Staff Signature
+        {/* Official Marketing Footer */}
+        <div
+          data-no-border
+          className="pdf-footer pt-3 border-t border-slate-100 flex justify-between items-center text-[10px] text-slate-400 break-inside-avoid"
+        >
+          <div className="flex items-center gap-1.5">
+            <span>Powered by</span>
+            <img src="/simplify-logo.png" alt="Simplify" className="h-3.5 w-auto object-contain inline-block" />
+            <span>Business Management &amp; Billing Software</span>
           </div>
-          <div className="text-[10px] text-slate-400">{staffInfo?.name}</div>
-        </div>
-
-        <div className="text-center w-48">
-          <div className="border-t border-slate-300 pt-1 text-xs font-semibold text-slate-700">
-            Authorized Signatory
-          </div>
-          <div className="text-[10px] text-slate-400">{business?.name || 'Simplify'}</div>
+          <div>Verified Staff Records · Confidential</div>
         </div>
       </div>
-
-      {/* Official Marketing Footer */}
-      <div
-        data-no-border
-        className="pdf-footer pt-3 border-t border-slate-100 flex justify-between items-center text-[10px] text-slate-400 break-inside-avoid"
-      >
-        <div className="flex items-center gap-1.5">
-          <span>Powered by</span>
-          <img src="/simplify-logo.png" alt="Simplify" className="h-3.5 w-auto object-contain inline-block" />
-          <span>Business Management &amp; Billing Software</span>
-        </div>
-        <div>Verified Staff Records · Confidential</div>
-      </div>
-    </div>
-  );
-};
+    );
+  };

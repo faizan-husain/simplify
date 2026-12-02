@@ -11,7 +11,10 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { PrivacyPinModal } from '../components/privacy/PrivacyPinModal';
 import { CustomerLedgerModal } from '../components/customers/CustomerLedgerModal';
 import { VendorDetailModal } from '../components/payments/VendorDetailModal';
-import { setPrintPageSize } from '../components/documents/pdfExport';
+import { PDF_ENGINE, setPrintPageSize } from '../components/documents/pdfExport';
+import { renderPdf } from '../components/documents/pdf/render';
+import { savePdf, printPdf, buildPdfFilename } from '../components/documents/pdf/actions';
+import { simplifyScriptLogo } from '../components/documents/pdf/assets';
 import { exportReportExcel } from '../components/documents/excelExport';
 import {
   Download,
@@ -228,7 +231,35 @@ export const ReportsPage: React.FC = () => {
     setSelectedFY(newFY);
   };
 
-  const handlePrint = () => {
+  const buildReportPdfBlob = async (): Promise<Blob> => {
+    const [{ ReportPdf }, simplifyLogo] = await Promise.all([
+      import('../components/documents/pdf/templates/ReportPdf'),
+      simplifyScriptLogo(),
+    ]);
+    return await renderPdf(
+      <ReportPdf
+        reportType={activeTab}
+        reportTitle={getReportTitle()}
+        periodLabel={reportData?.period_label || getActivePeriodBadge()}
+        reportData={reportData}
+        ledgerSubTab={ledgerSubTab}
+        simplifyLogo={simplifyLogo}
+      />
+    );
+  };
+
+  const handlePrint = async () => {
+    if (PDF_ENGINE === 'react-pdf') {
+      if (!reportData || loading) return;
+      try {
+        const blob = await buildReportPdfBlob();
+        printPdf(blob);
+      } catch (err: any) {
+        showToast('Failed to print PDF: ' + err.message, 'error');
+      }
+      return;
+    }
+
     setPrintPageSize('a4', 8);
     document.body.classList.add('printing-report-active');
     const cleanup = () => {
@@ -239,7 +270,20 @@ export const ReportsPage: React.FC = () => {
     window.print();
   };
 
-  const handleExportPDF = () => {
+  const handleExportPDF = async () => {
+    if (PDF_ENGINE === 'react-pdf') {
+      if (!reportData || loading) return;
+      try {
+        const blob = await buildReportPdfBlob();
+        const periodTag =
+          activeTab === 'pnl' ? pnlPeriod : activeTab === 'ledger' ? ledgerSubTab : regPeriod;
+        await savePdf(blob, buildPdfFilename(`Report-${activeTab}`, `${periodTag}-${selectedFY}`, reportData?.business?.name));
+        showToast('Report PDF saved', 'success');
+      } catch (err: any) {
+        showToast('Failed to export PDF: ' + err.message, 'error');
+      }
+      return;
+    }
     handlePrint();
   };
 
@@ -727,9 +771,8 @@ export const ReportsPage: React.FC = () => {
                     Net Profit (Cash Basis)
                   </div>
                   <div
-                    className={`text-xl sm:text-2xl font-bold tabular-nums mt-2 ${
-                      reportData.net_profit >= 0 ? 'text-[#0F766E]' : 'text-danger'
-                    }`}
+                    className={`text-xl sm:text-2xl font-bold tabular-nums mt-2 ${reportData.net_profit >= 0 ? 'text-[#0F766E]' : 'text-danger'
+                      }`}
                   >
                     {formatINR(reportData.net_profit)}
                   </div>
@@ -744,11 +787,10 @@ export const ReportsPage: React.FC = () => {
                     Total Outstanding
                   </div>
                   <div
-                    className={`text-xl sm:text-2xl font-bold tabular-nums mt-2 ${
-                      (reportData.total_outstanding ?? totalOutstanding) > 0
+                    className={`text-xl sm:text-2xl font-bold tabular-nums mt-2 ${(reportData.total_outstanding ?? totalOutstanding) > 0
                         ? 'text-danger'
                         : 'text-slate-900'
-                    }`}
+                      }`}
                   >
                     {formatINR(reportData.total_outstanding ?? totalOutstanding)}
                   </div>
@@ -795,9 +837,8 @@ export const ReportsPage: React.FC = () => {
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-bold text-slate-900">{m.month}</span>
                         <span
-                          className={`font-bold tabular-nums ${
-                            m.profit >= 0 ? 'text-[#0F766E]' : 'text-danger'
-                          }`}
+                          className={`font-bold tabular-nums ${m.profit >= 0 ? 'text-[#0F766E]' : 'text-danger'
+                            }`}
                         >
                           Net: {formatINR(m.profit)}
                         </span>
@@ -832,9 +873,8 @@ export const ReportsPage: React.FC = () => {
                             {formatINR(m.outgoing)}
                           </td>
                           <td
-                            className={`px-4 py-2.5 text-right font-semibold tabular-nums ${
-                              m.profit >= 0 ? 'text-[#0F766E]' : 'text-danger'
-                            }`}
+                            className={`px-4 py-2.5 text-right font-semibold tabular-nums ${m.profit >= 0 ? 'text-[#0F766E]' : 'text-danger'
+                              }`}
                           >
                             {formatINR(m.profit)}
                           </td>
@@ -1014,9 +1054,8 @@ export const ReportsPage: React.FC = () => {
                                 {formatINR(row.period_paid)}
                               </td>
                               <td
-                                className={`px-3.5 py-2.5 text-right font-semibold tabular-nums whitespace-nowrap ${
-                                  row.closing_due > 0 ? 'text-danger' : 'text-slate-900'
-                                }`}
+                                className={`px-3.5 py-2.5 text-right font-semibold tabular-nums whitespace-nowrap ${row.closing_due > 0 ? 'text-danger' : 'text-slate-900'
+                                  }`}
                               >
                                 {formatINR(row.closing_due)}
                               </td>
@@ -1267,11 +1306,10 @@ export const ReportsPage: React.FC = () => {
                         key={opt.value}
                         type="button"
                         onClick={() => setInvoiceStatusFilter(opt.value as any)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                          invoiceStatusFilter === opt.value
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${invoiceStatusFilter === opt.value
                             ? 'bg-white text-slate-900 shadow-2xs font-bold'
                             : 'text-slate-600 hover:text-slate-900'
-                        }`}
+                          }`}
                       >
                         {opt.label}
                       </button>
@@ -1638,8 +1676,8 @@ export const ReportsPage: React.FC = () => {
                     {(reportData.prior_remaining_outstanding || 0) > 0
                       ? `Prior FY due: ${formatINR(reportData.prior_remaining_outstanding)} + Period: ${formatINR(reportData.period_outstanding || 0)}`
                       : reportData.to
-                      ? `Pending dues as of ${formatDate(reportData.to)}`
-                      : 'Across active bills in period'}
+                        ? `Pending dues as of ${formatDate(reportData.to)}`
+                        : 'Across active bills in period'}
                   </div>
                 </Card>
 
@@ -1842,8 +1880,8 @@ export const ReportsPage: React.FC = () => {
                         {jobStatusFilter === 'ALL'
                           ? 'Work orders in period'
                           : jobStatusFilter === 'COMPLETED'
-                          ? 'Completed jobs in period'
-                          : 'In progress jobs in period'}
+                            ? 'Completed jobs in period'
+                            : 'In progress jobs in period'}
                       </span>
                     </div>
                   </div>
@@ -1860,33 +1898,30 @@ export const ReportsPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setJobStatusFilter('ALL')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                      jobStatusFilter === 'ALL'
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${jobStatusFilter === 'ALL'
                         ? 'bg-white text-slate-900 shadow-2xs'
                         : 'text-slate-600 hover:text-slate-900'
-                    }`}
+                      }`}
                   >
                     All Jobs
                   </button>
                   <button
                     type="button"
                     onClick={() => setJobStatusFilter('IN_PROGRESS')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                      jobStatusFilter === 'IN_PROGRESS'
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${jobStatusFilter === 'IN_PROGRESS'
                         ? 'bg-white text-slate-900 shadow-2xs'
                         : 'text-slate-600 hover:text-slate-900'
-                    }`}
+                      }`}
                   >
                     In Progress
                   </button>
                   <button
                     type="button"
                     onClick={() => setJobStatusFilter('COMPLETED')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                      jobStatusFilter === 'COMPLETED'
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${jobStatusFilter === 'COMPLETED'
                         ? 'bg-white text-slate-900 shadow-2xs'
                         : 'text-slate-600 hover:text-slate-900'
-                    }`}
+                      }`}
                   >
                     Completed
                   </button>
@@ -1915,8 +1950,8 @@ export const ReportsPage: React.FC = () => {
                               row.status === 'COMPLETED'
                                 ? 'bg-emerald-50 text-emerald-700'
                                 : row.status === 'IN_PROGRESS'
-                                ? 'bg-slate-100 text-slate-700'
-                                : 'bg-rose-50 text-rose-700'
+                                  ? 'bg-slate-100 text-slate-700'
+                                  : 'bg-rose-50 text-rose-700'
                             )}
                           >
                             {row.status === 'IN_PROGRESS' ? 'IN PROGRESS' : row.status}
@@ -1971,8 +2006,8 @@ export const ReportsPage: React.FC = () => {
                                 row.status === 'COMPLETED'
                                   ? 'bg-emerald-50 text-emerald-700'
                                   : row.status === 'IN_PROGRESS'
-                                  ? 'bg-slate-100 text-slate-700'
-                                  : 'bg-rose-50 text-rose-700'
+                                    ? 'bg-slate-100 text-slate-700'
+                                    : 'bg-rose-50 text-rose-700'
                               )}
                             >
                               {row.status === 'IN_PROGRESS' ? 'IN PROGRESS' : row.status}
@@ -2108,8 +2143,8 @@ export const ReportsPage: React.FC = () => {
                                 row.status === 'EARNED'
                                   ? 'bg-emerald-50 text-emerald-700'
                                   : row.status === 'UPCOMING'
-                                  ? 'bg-amber-50 text-amber-700'
-                                  : 'bg-rose-50 text-rose-700'
+                                    ? 'bg-amber-50 text-amber-700'
+                                    : 'bg-rose-50 text-rose-700'
                               )}
                             >
                               {row.status}

@@ -1,5 +1,15 @@
-import html2pdf from 'html2pdf.js';
 import { getWhatsAppUrl } from '../../lib/auth';
+
+/**
+ * PDF rendering engine switch for safe rollback verification.
+ * Default is pure client-side vector '@react-pdf/renderer'.
+ */
+export const PDF_ENGINE: 'react-pdf' | 'legacy' = 'react-pdf';
+
+async function loadHtml2Pdf() {
+  const mod: any = await import('html2pdf.js');
+  return mod?.default || mod;
+}
 
 /**
  * Dynamically injects or updates standard @page print CSS rules in the document head.
@@ -310,6 +320,7 @@ export async function generateDocumentPdfBlob(element: HTMLElement, filename = '
   }
   const clone = prepareDocumentClone(element);
   const opt = getA5PdfExportOptions(filename);
+  const html2pdf = await loadHtml2Pdf();
 
   const worker = html2pdf().set(opt).from(clone).toPdf();
   await worker.get('pdf');
@@ -328,6 +339,7 @@ export async function exportInvoicePDF(element: HTMLElement, filename = 'invoice
   }
   const clone = prepareDocumentClone(element);
   const opt = getA5PdfExportOptions(filename);
+  const html2pdf = await loadHtml2Pdf();
 
   const worker = html2pdf().set(opt).from(clone).toPdf();
   await worker.get('pdf');
@@ -389,6 +401,7 @@ export async function shareDocumentWithWhatsApp(
   }
   const clone = prepareDocumentClone(element);
   const opt = getA5PdfExportOptions(filename);
+  const html2pdf = await loadHtml2Pdf();
 
   try {
     const worker = html2pdf().set(opt).from(clone).toPdf();
@@ -486,6 +499,7 @@ export async function exportReceiptPDF(element: HTMLElement, filename = 'receipt
   }
   const clone = prepareDocumentClone(element);
   const opt = getA5PdfExportOptions(filename);
+  const html2pdf = await loadHtml2Pdf();
 
   const worker = html2pdf().set(opt).from(clone).toPdf();
   await worker.get('pdf');
@@ -813,12 +827,13 @@ export async function exportDocumentPDF(element: HTMLElement, filename = 'docume
   await Promise.all(
     images.map((img) => {
       if (img.complete) return Promise.resolve();
-      return img.decode?.().catch(() => {});
+      return img.decode?.().catch(() => { });
     })
   );
 
   const clone = prepareReportClone(element);
   const opt = getA4PdfExportOptions(filename);
+  const html2pdf = await loadHtml2Pdf();
 
   const worker = html2pdf().set(opt).from(clone).toPdf();
   await worker.get('pdf');
@@ -845,12 +860,13 @@ export async function generateReportPdfBlob(element: HTMLElement, filename = 'do
   await Promise.all(
     images.map((img) => {
       if (img.complete) return Promise.resolve();
-      return img.decode?.().catch(() => {});
+      return img.decode?.().catch(() => { });
     })
   );
 
   const clone = prepareReportClone(element);
   const opt = getA4PdfExportOptions(filename);
+  const html2pdf = await loadHtml2Pdf();
 
   const worker = html2pdf().set(opt).from(clone).toPdf();
   await worker.get('pdf');

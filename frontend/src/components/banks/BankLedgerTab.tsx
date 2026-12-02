@@ -13,7 +13,10 @@ import { useAuth } from '../../context/AuthContext';
 import { NewBankAccountModal } from './NewBankAccountModal';
 import { CashOpeningBalanceModal } from './CashOpeningBalanceModal';
 import { TransferMoneyModal, TransferType } from './TransferMoneyModal';
-import { setPrintPageSize } from '../documents/pdfExport';
+import { PDF_ENGINE, setPrintPageSize } from '../documents/pdfExport';
+import { renderPdf } from '../documents/pdf/render';
+import { savePdf, printPdf, buildPdfFilename } from '../documents/pdf/actions';
+import { simplifyScriptLogo } from '../documents/pdf/assets';
 import { BankStatementPrintDocument } from './BankStatementPrintDocument';
 import {
   Building2,
@@ -252,7 +255,41 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
     }
   };
 
-  const handlePrint = () => {
+  const buildBankPdfBlob = async (): Promise<Blob> => {
+    const [{ StatementPdf, buildBankStatementProps }, simplifyLogo] = await Promise.all([
+      import('../documents/pdf/templates/StatementPdf'),
+      simplifyScriptLogo(),
+    ]);
+    const periodLabel = `FY ${selectedFY} · ${period === 'TODAY' ? 'Today' : period === 'MONTH' ? 'This Month' : 'This FY'}`;
+    const props = buildBankStatementProps({
+      business,
+      activeSubView,
+      periodLabel,
+      isCashSelected,
+      selectedBank,
+      openingBalance,
+      closingBalance,
+      totalIn: ledgerData?.summary?.total_in || 0,
+      totalOut: ledgerData?.summary?.total_out || 0,
+      netFlow,
+      entries: filteredEntries,
+      transfers: filteredTransfers,
+      formatAccountDisplay,
+      getEntryParticulars,
+    });
+    return await renderPdf(<StatementPdf {...props} simplifyLogo={simplifyLogo} />);
+  };
+
+  const handlePrint = async () => {
+    if (PDF_ENGINE === 'react-pdf') {
+      try {
+        const blob = await buildBankPdfBlob();
+        printPdf(blob);
+      } catch (err: any) {
+        showToast('Failed to print PDF: ' + err.message, 'error');
+      }
+      return;
+    }
     setPrintPageSize('a4', 8);
     document.body.classList.add('printing-portal-active');
     const cleanup = () => {
@@ -263,7 +300,18 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
     window.print();
   };
 
-  const handleExportPDF = () => {
+  const handleExportPDF = async () => {
+    if (PDF_ENGINE === 'react-pdf') {
+      try {
+        const blob = await buildBankPdfBlob();
+        const acctLabel = activeSubView === 'TRANSFERS' ? 'Transfers' : isCashSelected ? 'Cash-Passbook' : selectedBank?.bank_name || 'Bank-Passbook';
+        await savePdf(blob, buildPdfFilename(acctLabel, selectedFY, business?.name));
+        showToast('Statement PDF saved', 'success');
+      } catch (err: any) {
+        showToast('Failed to export PDF: ' + err.message, 'error');
+      }
+      return;
+    }
     handlePrint();
   };
 
@@ -419,11 +467,10 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
                 setPeriod('TODAY');
                 setDisplayCount(15);
               }}
-              className={`px-3 py-1.5 rounded-lg transition-all ${
-                period === 'TODAY'
+              className={`px-3 py-1.5 rounded-lg transition-all ${period === 'TODAY'
                   ? 'bg-white text-slate-900 font-semibold shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
-              }`}
+                }`}
             >
               Today
             </button>
@@ -433,11 +480,10 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
                 setPeriod('MONTH');
                 setDisplayCount(15);
               }}
-              className={`px-3 py-1.5 rounded-lg transition-all ${
-                period === 'MONTH'
+              className={`px-3 py-1.5 rounded-lg transition-all ${period === 'MONTH'
                   ? 'bg-white text-slate-900 font-semibold shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
-              }`}
+                }`}
             >
               This month
             </button>
@@ -447,11 +493,10 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
                 setPeriod('YEAR');
                 setDisplayCount(15);
               }}
-              className={`px-3 py-1.5 rounded-lg transition-all ${
-                period === 'YEAR'
+              className={`px-3 py-1.5 rounded-lg transition-all ${period === 'YEAR'
                   ? 'bg-white text-slate-900 font-semibold shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
-              }`}
+                }`}
             >
               FY {selectedFY}
             </button>
@@ -649,11 +694,10 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
         <button
           type="button"
           onClick={() => handleSelectBank(null)}
-          className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-all flex items-center gap-2 border-0 shadow-2xs whitespace-nowrap cursor-pointer ml-0.5 ${
-            selectedBankId === null
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-all flex items-center gap-2 border-0 shadow-2xs whitespace-nowrap cursor-pointer ml-0.5 ${selectedBankId === null
               ? 'bg-[#EAF2F1] text-[#0F766E] font-semibold'
               : 'bg-white text-slate-700 hover:bg-slate-50'
-          }`}
+            }`}
         >
           <Compass className="w-3.5 h-3.5 text-[#0F766E]" />
           <span>All bank accounts</span>
@@ -664,11 +708,10 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
         <button
           type="button"
           onClick={() => handleSelectBank('CASH')}
-          className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-all flex items-center gap-2 border-0 shadow-2xs whitespace-nowrap cursor-pointer ${
-            isCashSelected
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-all flex items-center gap-2 border-0 shadow-2xs whitespace-nowrap cursor-pointer ${isCashSelected
               ? 'bg-[#EAF2F1] text-[#0F766E] font-semibold'
               : 'bg-white text-slate-700 hover:bg-slate-50'
-          }`}
+            }`}
         >
           <Banknote className={`w-3.5 h-3.5 ${isCashSelected ? 'text-[#0F766E]' : 'text-slate-500'}`} />
           <span>Cash in hand</span>
@@ -687,11 +730,10 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
               key={acc.id}
               type="button"
               onClick={() => handleSelectBank(acc.id)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-all flex items-center gap-2 border-0 shadow-2xs whitespace-nowrap cursor-pointer ${
-                isSelected
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-all flex items-center gap-2 border-0 shadow-2xs whitespace-nowrap cursor-pointer ${isSelected
                   ? 'bg-[#EAF2F1] text-[#0F766E] font-semibold'
                   : 'bg-white text-slate-700 hover:bg-slate-50'
-              }`}
+                }`}
             >
               <Building2 className={`w-3.5 h-3.5 ${isSelected ? 'text-[#0F766E]' : 'text-slate-500'}`} />
               <span>
@@ -737,17 +779,15 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
           <button
             type="button"
             onClick={() => setActiveSubView('LEDGER')}
-            className={`pb-2 text-xs transition-all flex items-center gap-1.5 relative ${
-              activeSubView === 'LEDGER'
+            className={`pb-2 text-xs transition-all flex items-center gap-1.5 relative ${activeSubView === 'LEDGER'
                 ? 'text-[#0F766E] font-bold border-b-2 border-[#0F766E]'
                 : 'text-slate-500 hover:text-slate-800 font-medium'
-            }`}
+              }`}
           >
             <span>Passbook</span>
             <span
-              className={`text-[11px] font-semibold ${
-                activeSubView === 'LEDGER' ? 'text-slate-600' : 'text-slate-400'
-              }`}
+              className={`text-[11px] font-semibold ${activeSubView === 'LEDGER' ? 'text-slate-600' : 'text-slate-400'
+                }`}
             >
               {filteredEntries.length}
             </span>
@@ -756,17 +796,15 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
           <button
             type="button"
             onClick={() => setActiveSubView('TRANSFERS')}
-            className={`pb-2 text-xs transition-all flex items-center gap-1.5 relative ${
-              activeSubView === 'TRANSFERS'
+            className={`pb-2 text-xs transition-all flex items-center gap-1.5 relative ${activeSubView === 'TRANSFERS'
                 ? 'text-[#0F766E] font-bold border-b-2 border-[#0F766E]'
                 : 'text-slate-500 hover:text-slate-800 font-medium'
-            }`}
+              }`}
           >
             <span>Transfers</span>
             <span
-              className={`text-[11px] font-semibold ${
-                activeSubView === 'TRANSFERS' ? 'text-slate-600' : 'text-slate-400'
-              }`}
+              className={`text-[11px] font-semibold ${activeSubView === 'TRANSFERS' ? 'text-slate-600' : 'text-slate-400'
+                }`}
             >
               {(summaryData?.recent_transfers || []).length}
             </span>
@@ -818,8 +856,8 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
                 {isCashSelected
                   ? 'Cash in hand passbook'
                   : selectedBank
-                  ? `${selectedBank.bank_name} passbook`
-                  : 'Consolidated bank passbook'}
+                    ? `${selectedBank.bank_name} passbook`
+                    : 'Consolidated bank passbook'}
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
                 {filteredEntries.length} entries · FY {selectedFY} ·{' '}
@@ -880,21 +918,19 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
                   return (
                     <div
                       key={e.id}
-                      className={`border-0 rounded-2xl p-3.5 space-y-2 shadow-2xs ${
-                        isOpening ? 'bg-slate-50/90 ring-1 ring-slate-200/70' : 'bg-white'
-                      }`}
+                      className={`border-0 rounded-2xl p-3.5 space-y-2 shadow-2xs ${isOpening ? 'bg-slate-50/90 ring-1 ring-slate-200/70' : 'bg-white'
+                        }`}
                     >
                       {/* Row 1: Particulars title + Amount */}
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
                           <div
-                            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                              isOpening
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${isOpening
                                 ? 'bg-amber-50 text-amber-700'
                                 : isIn && !isContra
-                                ? 'bg-teal-50 text-[#0F766E]'
-                                : 'bg-slate-100 text-slate-600'
-                            }`}
+                                  ? 'bg-teal-50 text-[#0F766E]'
+                                  : 'bg-slate-100 text-slate-600'
+                              }`}
                           >
                             {isOpening ? (
                               <Wallet className="w-3.5 h-3.5" />
@@ -966,98 +1002,96 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
                       <th className="py-3 px-2 text-right font-semibold">Balance</th>
                     </tr>
                   </thead>
-                <tbody className="divide-y divide-slate-100/80">
-                  {displayedEntries.map((e) => {
-                    const isOpening = e.txn_type === 'OPENING_BALANCE';
-                    const isIn = e.direction === 'IN';
-                    const isContra = e.txn_type === 'TRANSFER_IN' || e.txn_type === 'TRANSFER_OUT';
-                    const { title, subtitle } = getEntryParticulars(e);
-                    const accountLabel = formatAccountDisplay(e.bank_account_id, e.bank_label);
+                  <tbody className="divide-y divide-slate-100/80">
+                    {displayedEntries.map((e) => {
+                      const isOpening = e.txn_type === 'OPENING_BALANCE';
+                      const isIn = e.direction === 'IN';
+                      const isContra = e.txn_type === 'TRANSFER_IN' || e.txn_type === 'TRANSFER_OUT';
+                      const { title, subtitle } = getEntryParticulars(e);
+                      const accountLabel = formatAccountDisplay(e.bank_account_id, e.bank_label);
 
-                    return (
-                      <tr
-                        key={e.id}
-                        className={`transition-colors group ${
-                          isOpening ? 'bg-slate-50/70' : 'hover:bg-slate-50/50'
-                        }`}
-                      >
-                        {/* Date */}
-                        <td className="py-3.5 px-2 text-xs font-medium text-slate-600 whitespace-nowrap">
-                          {formatShortDate(e.txn_date)}
-                        </td>
+                      return (
+                        <tr
+                          key={e.id}
+                          className={`transition-colors group ${isOpening ? 'bg-slate-50/70' : 'hover:bg-slate-50/50'
+                            }`}
+                        >
+                          {/* Date */}
+                          <td className="py-3.5 px-2 text-xs font-medium text-slate-600 whitespace-nowrap">
+                            {formatShortDate(e.txn_date)}
+                          </td>
 
-                        {/* Particulars with Direction Icon */}
-                        <td className="py-3.5 px-3">
-                          <div className="flex items-center gap-3">
-                            {/* Direction Badge Icon */}
-                            <div
-                              className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                                isOpening
-                                  ? 'bg-amber-50 text-amber-700'
-                                  : isIn && !isContra
-                                  ? 'bg-teal-50 text-[#0F766E]'
-                                  : 'bg-slate-100 text-slate-600'
-                              }`}
-                            >
-                              {isOpening ? (
-                                <Wallet className="w-3.5 h-3.5" />
-                              ) : isIn && !isContra ? (
-                                <ArrowDownLeft className="w-3.5 h-3.5" />
-                              ) : isContra ? (
-                                <Repeat className="w-3.5 h-3.5" />
-                              ) : (
-                                <ArrowUpRight className="w-3.5 h-3.5" />
-                              )}
-                            </div>
-
-                            {/* Text lines */}
-                            <div>
-                              <div className="text-xs font-semibold text-slate-900 leading-tight">
-                                {title}
+                          {/* Particulars with Direction Icon */}
+                          <td className="py-3.5 px-3">
+                            <div className="flex items-center gap-3">
+                              {/* Direction Badge Icon */}
+                              <div
+                                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${isOpening
+                                    ? 'bg-amber-50 text-amber-700'
+                                    : isIn && !isContra
+                                      ? 'bg-teal-50 text-[#0F766E]'
+                                      : 'bg-slate-100 text-slate-600'
+                                  }`}
+                              >
+                                {isOpening ? (
+                                  <Wallet className="w-3.5 h-3.5" />
+                                ) : isIn && !isContra ? (
+                                  <ArrowDownLeft className="w-3.5 h-3.5" />
+                                ) : isContra ? (
+                                  <Repeat className="w-3.5 h-3.5" />
+                                ) : (
+                                  <ArrowUpRight className="w-3.5 h-3.5" />
+                                )}
                               </div>
-                              <div className="text-[11px] text-slate-400 mt-0.5 leading-tight">
-                                {subtitle}
+
+                              {/* Text lines */}
+                              <div>
+                                <div className="text-xs font-semibold text-slate-900 leading-tight">
+                                  {title}
+                                </div>
+                                <div className="text-[11px] text-slate-400 mt-0.5 leading-tight">
+                                  {subtitle}
+                                </div>
                               </div>
                             </div>
-                          </div>
-                        </td>
+                          </td>
 
-                        {/* Account */}
-                        <td className="py-3.5 px-3 text-xs font-medium text-slate-600 whitespace-nowrap">
-                          {accountLabel}
-                        </td>
+                          {/* Account */}
+                          <td className="py-3.5 px-3 text-xs font-medium text-slate-600 whitespace-nowrap">
+                            {accountLabel}
+                          </td>
 
-                        {/* Money in */}
-                        <td className="py-3.5 px-3 text-right text-xs font-semibold whitespace-nowrap tabular-nums">
-                          {!isOpening && isIn ? (
-                            <span className="text-emerald-600 font-semibold">
-                              +₹{formatINR(e.in_amount).replace('₹', '')}
-                            </span>
-                          ) : (
-                            <span className="text-slate-300 font-normal">—</span>
-                          )}
-                        </td>
+                          {/* Money in */}
+                          <td className="py-3.5 px-3 text-right text-xs font-semibold whitespace-nowrap tabular-nums">
+                            {!isOpening && isIn ? (
+                              <span className="text-emerald-600 font-semibold">
+                                +₹{formatINR(e.in_amount).replace('₹', '')}
+                              </span>
+                            ) : (
+                              <span className="text-slate-300 font-normal">—</span>
+                            )}
+                          </td>
 
-                        {/* Money out */}
-                        <td className="py-3.5 px-3 text-right text-xs font-semibold whitespace-nowrap tabular-nums">
-                          {!isOpening && !isIn ? (
-                            <span className="text-slate-700 font-semibold">
-                              -₹{formatINR(e.out_amount).replace('₹', '')}
-                            </span>
-                          ) : (
-                            <span className="text-slate-300 font-normal">—</span>
-                          )}
-                        </td>
+                          {/* Money out */}
+                          <td className="py-3.5 px-3 text-right text-xs font-semibold whitespace-nowrap tabular-nums">
+                            {!isOpening && !isIn ? (
+                              <span className="text-slate-700 font-semibold">
+                                -₹{formatINR(e.out_amount).replace('₹', '')}
+                              </span>
+                            ) : (
+                              <span className="text-slate-300 font-normal">—</span>
+                            )}
+                          </td>
 
-                        {/* Running Balance */}
-                        <td className="py-3.5 px-2 text-right text-xs font-semibold text-slate-900 whitespace-nowrap tabular-nums">
-                          {formatINR(e.running_balance)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                          {/* Running Balance */}
+                          <td className="py-3.5 px-2 text-right text-xs font-semibold text-slate-900 whitespace-nowrap tabular-nums">
+                            {formatINR(e.running_balance)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
 
               {/* Table Footer with Pagination & Load More */}
@@ -1195,97 +1229,97 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100/80">
-                  {filteredTransfers.map((t) => {
-                    const isCashToBank = t.transfer_type === 'CASH_TO_BANK';
-                    const isBankToCash = t.transfer_type === 'BANK_TO_CASH';
+                    {filteredTransfers.map((t) => {
+                      const isCashToBank = t.transfer_type === 'CASH_TO_BANK';
+                      const isBankToCash = t.transfer_type === 'BANK_TO_CASH';
 
-                    return (
-                      <tr key={t.id} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="py-3.5 px-2 text-xs font-medium text-slate-600 whitespace-nowrap">
-                          {formatShortDate(t.transfer_date)}
-                        </td>
-                        <td className="py-3.5 px-3 whitespace-nowrap">
-                          <span className="text-[10px] px-2.5 py-0.5 rounded-full font-semibold border border-slate-200/90 bg-white text-slate-700 inline-flex items-center gap-1 shadow-2xs">
-                            {isCashToBank ? (
-                              <>
-                                <ArrowDownLeft className="w-3 h-3 text-[#0F766E]" />
-                                <span>Cash &rarr; Bank (Deposit)</span>
-                              </>
-                            ) : isBankToCash ? (
-                              <>
-                                <ArrowUpRight className="w-3 h-3 text-slate-500" />
-                                <span>Bank &rarr; Cash (Withdrawal)</span>
-                              </>
-                            ) : (
-                              <>
-                                <Repeat className="w-3 h-3 text-[#0F766E]" />
-                                <span>Bank &rarr; Bank (Transfer)</span>
-                              </>
+                      return (
+                        <tr key={t.id} className="hover:bg-slate-50/50 transition-colors">
+                          <td className="py-3.5 px-2 text-xs font-medium text-slate-600 whitespace-nowrap">
+                            {formatShortDate(t.transfer_date)}
+                          </td>
+                          <td className="py-3.5 px-3 whitespace-nowrap">
+                            <span className="text-[10px] px-2.5 py-0.5 rounded-full font-semibold border border-slate-200/90 bg-white text-slate-700 inline-flex items-center gap-1 shadow-2xs">
+                              {isCashToBank ? (
+                                <>
+                                  <ArrowDownLeft className="w-3 h-3 text-[#0F766E]" />
+                                  <span>Cash &rarr; Bank (Deposit)</span>
+                                </>
+                              ) : isBankToCash ? (
+                                <>
+                                  <ArrowUpRight className="w-3 h-3 text-slate-500" />
+                                  <span>Bank &rarr; Cash (Withdrawal)</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Repeat className="w-3 h-3 text-[#0F766E]" />
+                                  <span>Bank &rarr; Bank (Transfer)</span>
+                                </>
+                              )}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-3">
+                            <div className="font-semibold text-slate-900 text-xs flex items-center gap-1.5">
+                              {isCashToBank ? (
+                                <Banknote className="w-3.5 h-3.5 text-[#0F766E]" />
+                              ) : (
+                                <Building2 className="w-3.5 h-3.5 text-[#0F766E]" />
+                              )}
+                              <span>{t.from_bank_name}</span>
+                            </div>
+                            {t.from_account_name && (
+                              <div className="text-[10px] text-slate-400 mt-0.5">
+                                {t.from_account_name}
+                              </div>
                             )}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-3">
-                          <div className="font-semibold text-slate-900 text-xs flex items-center gap-1.5">
-                            {isCashToBank ? (
-                              <Banknote className="w-3.5 h-3.5 text-[#0F766E]" />
-                            ) : (
-                              <Building2 className="w-3.5 h-3.5 text-[#0F766E]" />
+                          </td>
+                          <td className="py-3.5 px-3">
+                            <div className="font-semibold text-slate-900 text-xs flex items-center gap-1.5">
+                              {isBankToCash ? (
+                                <Banknote className="w-3.5 h-3.5 text-[#0F766E]" />
+                              ) : (
+                                <Building2 className="w-3.5 h-3.5 text-[#0F766E]" />
+                              )}
+                              <span>{t.to_bank_name}</span>
+                            </div>
+                            {t.to_account_name && (
+                              <div className="text-[10px] text-slate-400 mt-0.5">
+                                {t.to_account_name}
+                              </div>
                             )}
-                            <span>{t.from_bank_name}</span>
-                          </div>
-                          {t.from_account_name && (
-                            <div className="text-[10px] text-slate-400 mt-0.5">
-                              {t.from_account_name}
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-3">
-                          <div className="font-semibold text-slate-900 text-xs flex items-center gap-1.5">
-                            {isBankToCash ? (
-                              <Banknote className="w-3.5 h-3.5 text-[#0F766E]" />
-                            ) : (
-                              <Building2 className="w-3.5 h-3.5 text-[#0F766E]" />
+                          </td>
+                          <td className="py-3.5 px-3 text-right font-bold text-slate-900 text-xs whitespace-nowrap tabular-nums">
+                            {formatINR(t.amount)}
+                          </td>
+                          <td className="py-3.5 px-3">
+                            {t.reference && (
+                              <div className="font-mono text-[10px] text-slate-600">
+                                Ref: {t.reference}
+                              </div>
                             )}
-                            <span>{t.to_bank_name}</span>
-                          </div>
-                          {t.to_account_name && (
-                            <div className="text-[10px] text-slate-400 mt-0.5">
-                              {t.to_account_name}
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-3 text-right font-bold text-slate-900 text-xs whitespace-nowrap tabular-nums">
-                          {formatINR(t.amount)}
-                        </td>
-                        <td className="py-3.5 px-3">
-                          {t.reference && (
-                            <div className="font-mono text-[10px] text-slate-600">
-                              Ref: {t.reference}
-                            </div>
-                          )}
-                          {t.notes && (
-                            <div className="text-[11px] text-slate-400 truncate max-w-xs">
-                              {t.notes}
-                            </div>
-                          )}
-                          {!t.reference && !t.notes && <span className="text-slate-300">—</span>}
-                        </td>
-                        <td className="py-3.5 px-2 text-center whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => setTransferToDelete(t)}
-                            title="Delete transfer & restore balances"
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                            {t.notes && (
+                              <div className="text-[11px] text-slate-400 truncate max-w-xs">
+                                {t.notes}
+                              </div>
+                            )}
+                            {!t.reference && !t.notes && <span className="text-slate-300">—</span>}
+                          </td>
+                          <td className="py-3.5 px-2 text-center whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => setTransferToDelete(t)}
+                              title="Delete transfer & restore balances"
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>
@@ -1359,8 +1393,8 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
                 period === 'TODAY'
                   ? 'Today'
                   : period === 'MONTH'
-                  ? 'This Month'
-                  : `Financial Year ${selectedFY}`
+                    ? 'This Month'
+                    : `Financial Year ${selectedFY}`
               }
               isCashSelected={isCashSelected}
               selectedBank={selectedBank}

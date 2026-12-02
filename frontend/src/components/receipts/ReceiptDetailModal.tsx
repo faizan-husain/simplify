@@ -7,7 +7,11 @@ import { formatDate } from '../../lib/dates';
 import { Dialog } from '../ui/Dialog';
 import { useToast } from '../ui/Toast';
 import { ReceiptDocument } from '../documents/ReceiptDocument';
-import { setPrintPageSize, generateDocumentPdfBlob } from '../documents/pdfExport';
+import { PDF_ENGINE, setPrintPageSize, generateDocumentPdfBlob } from '../documents/pdfExport';
+import { PdfPreview } from '../documents/pdf/PdfPreview';
+import { renderPdf } from '../documents/pdf/render';
+import { savePdf, sharePdf, printPdf, buildPdfFilename } from '../documents/pdf/actions';
+import { simplifyScriptLogo } from '../documents/pdf/assets';
 import {
   normalizeCustomerMobile,
   buildReceiptWhatsAppMessage,
@@ -42,17 +46,82 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
   const [isUpdateMobileOpen, setIsUpdateMobileOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState<'whatsapp_direct' | 'share_pdf' | null>(null);
   const [sharingState, setSharingState] = useState<'idle' | 'generating' | 'uploading' | 'sharing'>('idle');
+  const [a5PdfBlob, setA5PdfBlob] = useState<Blob | null>(null);
+  const [pdfLoading, setPdfLoading] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [pdfRevision, setPdfRevision] = useState(0);
   const pdfDocRef = useRef<HTMLDivElement>(null);
   const pdfBlobCacheRef = useRef<Blob | null>(null);
+  const pdfPromiseRef = useRef<Promise<Blob> | null>(null);
 
   useEffect(() => {
     setLocalCustomerMobile(data?.customer?.mobile || '');
     pdfBlobCacheRef.current = null;
+    pdfPromiseRef.current = null;
+    setA5PdfBlob(null);
   }, [data?.receipt?.id, data?.customer?.mobile]);
 
   useEffect(() => {
     pdfBlobCacheRef.current = null;
+    pdfPromiseRef.current = null;
+    setA5PdfBlob(null);
   }, [format]);
+
+  const buildA5VectorBlob = async (): Promise<Blob> => {
+    if (!data) throw new Error('Receipt preview not ready');
+    if (pdfBlobCacheRef.current) return pdfBlobCacheRef.current;
+    if (pdfPromiseRef.current) return pdfPromiseRef.current;
+
+    const promise = (async () => {
+      const [{ ReceiptPdf }, simplifyLogo] = await Promise.all([
+        import('../documents/pdf/templates/ReceiptPdf'),
+        simplifyScriptLogo(),
+      ]);
+      const blob = await renderPdf(
+        <ReceiptPdf
+          receipt={data.receipt}
+          customer={data.customer}
+          allocations={data.allocations}
+          items={(data as any)?.items}
+          ledger_summary={data.ledger_summary}
+          business={data.business}
+          simplifyLogo={simplifyLogo}
+        />
+      );
+      pdfBlobCacheRef.current = blob;
+      return blob;
+    })();
+
+    pdfPromiseRef.current = promise;
+    try {
+      return await promise;
+    } catch (err) {
+      pdfPromiseRef.current = null;
+      throw err;
+    }
+  };
+
+  useEffect(() => {
+    if (!open || !data || format !== 'a5' || PDF_ENGINE !== 'react-pdf') {
+      return;
+    }
+    let cancelled = false;
+    setPdfLoading(true);
+    setPdfError(null);
+    buildA5VectorBlob()
+      .then((blob) => {
+        if (!cancelled) setA5PdfBlob(blob);
+      })
+      .catch((err: any) => {
+        if (!cancelled) setPdfError(err?.message || 'Failed to render receipt PDF');
+      })
+      .finally(() => {
+        if (!cancelled) setPdfLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, data?.receipt?.id, format, pdfRevision]);
 
   useEffect(() => {
     if (!open || !receiptId) {
@@ -67,7 +136,7 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
           p_receipt_id: receiptId,
         });
         if (error) throw error;
-        
+
         const result = res as any;
         if (result?.allocations && result.allocations.length > 0) {
           const invIds = result.allocations.map((a: any) => a.invoice_id).filter(Boolean);
@@ -105,7 +174,31 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
     fetchDetail();
   }, [open, receiptId]);
 
-  const handlePrint = () => {
+  const getOrGenerateReceiptPdfBlob = async (): Promise<Blob> => {
+    if (PDF_ENGINE === 'react-pdf') {
+      return await buildA5VectorBlob();
+    }
+    if (pdfBlobCacheRef.current) return pdfBlobCacheRef.current;
+    if (!pdfDocRef.current || !data) throw new Error('Receipt preview not ready');
+    const blob = await generateDocumentPdfBlob(pdfDocRef.current, `Receipt-${data.receipt.number}.pdf`);
+    pdfBlobCacheRef.current = blob;
+    return blob;
+  };
+
+  const handlePrint = async () => {
+    if (format === 'a5' && PDF_ENGINE === 'react-pdf') {
+      setSharingState('generating');
+      try {
+        const blob = await getOrGenerateReceiptPdfBlob();
+        printPdf(blob);
+      } catch (err: any) {
+        showToast('Failed to print PDF: ' + err.message, 'error');
+      } finally {
+        setSharingState('idle');
+      }
+      return;
+    }
+
     setPrintPageSize(
       format === 'thermal58' ? 'thermal58' : format === 'thermal80' ? 'thermal80' : 'a5',
       0
@@ -119,15 +212,20 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
     window.print();
   };
 
-  const getOrGenerateReceiptPdfBlob = async (): Promise<Blob> => {
-    if (pdfBlobCacheRef.current) return pdfBlobCacheRef.current;
-    if (!pdfDocRef.current || !data) throw new Error('Receipt preview not ready');
-    const blob = await generateDocumentPdfBlob(pdfDocRef.current, `Receipt-${data.receipt.number}.pdf`);
-    pdfBlobCacheRef.current = blob;
-    return blob;
-  };
-
-  const handleDownloadPDF = () => {
+  const handleDownloadPDF = async () => {
+    if (PDF_ENGINE === 'react-pdf' && data) {
+      setSharingState('generating');
+      try {
+        const blob = await getOrGenerateReceiptPdfBlob();
+        await savePdf(blob, buildPdfFilename('Receipt', data.receipt.number, data.business?.name));
+        showToast('Receipt PDF saved', 'success');
+      } catch (err: any) {
+        showToast('Failed to export PDF: ' + err.message, 'error');
+      } finally {
+        setSharingState('idle');
+      }
+      return;
+    }
     handlePrint();
   };
 
@@ -161,17 +259,40 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
   };
 
   const handleSharePDF = async () => {
-    if (!pdfDocRef.current || !data) return;
+    if (!data) return;
+    if (PDF_ENGINE !== 'react-pdf' && !pdfDocRef.current) return;
 
     setSharingState('generating');
     try {
       const pdfBlob = await getOrGenerateReceiptPdfBlob();
+      const filename = buildPdfFilename('Receipt', data.receipt.number, data.business?.name);
       setSharingState('sharing');
 
-      // 1. Attempt native Web Share API with actual PDF file
+      if (PDF_ENGINE === 'react-pdf') {
+        const res = await sharePdf(
+          pdfBlob,
+          filename,
+          `Receipt #${data.receipt.number}`,
+          `Receipt #${data.receipt.number} - ${data.business?.name || 'SIMPLIFY'}`
+        );
+        if (res.method === 'native_share') {
+          if (!res.cancelled) showToast('Receipt PDF shared successfully', 'success');
+          return;
+        }
+        const mob = normalizeCustomerMobile(localCustomerMobile);
+        if (mob.valid) {
+          showToast('Receipt PDF downloaded! Opening WhatsApp link...', 'info');
+          await handleWhatsAppDirect(localCustomerMobile);
+        } else {
+          showToast('Receipt PDF saved to device', 'success');
+        }
+        return;
+      }
+
+      // Legacy fallback: attempt native Web Share API with actual PDF file
       const nativeRes = await sharePdfViaNativeShare({
         pdfBlob,
-        filename: `Receipt-${data.receipt.number}.pdf`,
+        filename,
         title: `Receipt #${data.receipt.number}`,
         text: `Receipt #${data.receipt.number} - ${data.business?.name || 'SIMPLIFY'}`,
       });
@@ -336,16 +457,30 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
             </div>
           ) : data ? (
             <div className="flex justify-center">
-              <ReceiptDocument
-                ref={pdfDocRef}
-                receipt={data.receipt}
-                customer={data.customer}
-                allocations={data.allocations}
-                items={(data as any)?.items}
-                ledger_summary={data.ledger_summary}
-                business={data.business}
-                format={format}
-              />
+              {format === 'a5' && PDF_ENGINE === 'react-pdf' ? (
+                <PdfPreview
+                  blob={a5PdfBlob}
+                  loading={pdfLoading}
+                  error={pdfError}
+                  onRetry={() => {
+                    pdfBlobCacheRef.current = null;
+                    pdfPromiseRef.current = null;
+                    setPdfRevision((r) => r + 1);
+                  }}
+                  className="w-full"
+                />
+              ) : (
+                <ReceiptDocument
+                  ref={pdfDocRef}
+                  receipt={data.receipt}
+                  customer={data.customer}
+                  allocations={data.allocations}
+                  items={(data as any)?.items}
+                  ledger_summary={data.ledger_summary}
+                  business={data.business}
+                  format={format}
+                />
+              )}
             </div>
           ) : (
             <div className="py-12 text-center text-xs text-danger font-medium">

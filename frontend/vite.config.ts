@@ -20,6 +20,10 @@ export default defineConfig({
         'simplify-logo.png',
         'simplify-icon.png',
         'simplify-mark.png',
+        'fonts/Inter-Regular.ttf',
+        'fonts/Inter-Medium.ttf',
+        'fonts/Inter-SemiBold.ttf',
+        'fonts/Inter-Bold.ttf',
       ],
       manifest: {
         name: 'Simplify',
@@ -71,8 +75,8 @@ export default defineConfig({
         type: 'module',
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,ttf,mjs}'],
+        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/rest\/v1/, /^\/auth\/v1/, /^\/storage\/v1/],
       },
@@ -84,7 +88,7 @@ export default defineConfig({
         manualChunks: {
           vendor: ['react', 'react-dom', 'react-router-dom', '@tanstack/react-query'],
           exceljs: ['exceljs'],
-          pdf: ['html2pdf.js'],
+          pdf: ['@react-pdf/renderer'],
         },
       },
     },

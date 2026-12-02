@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Download, FileText, ExternalLink, AlertTriangle, Building } from 'lucide-react';
+import { PdfPreview } from '../components/documents/pdf/PdfPreview';
+import { savePdf } from '../components/documents/pdf/actions';
 
 export const PublicDocumentViewPage: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -13,6 +15,7 @@ export const PublicDocumentViewPage: React.FC = () => {
 
   const [loading, setLoading] = useState(true);
   const [expired, setExpired] = useState(false);
+  const [pdfBlob, setPdfBlob] = useState<Blob | null>(null);
 
   useEffect(() => {
     if (!url) {
@@ -20,22 +23,35 @@ export const PublicDocumentViewPage: React.FC = () => {
       return;
     }
 
-    // Ping the URL with HEAD/GET to test if the signed link is active or expired (403)
-    fetch(url, { method: 'HEAD' })
-      .then((res) => {
+    let cancelled = false;
+    fetch(url)
+      .then(async (res) => {
         if (res.status === 403 || res.status === 401) {
-          setExpired(true);
+          if (!cancelled) setExpired(true);
+          return;
+        }
+        if (res.ok) {
+          const blob = await res.blob();
+          if (!cancelled && blob.size > 0) setPdfBlob(blob);
         }
       })
       .catch(() => {
-        // In case of CORS on HEAD, we let iframe handle it
+        // Fallback to direct iframe/link if CORS prevents fetch
       })
       .finally(() => {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       });
+
+    return () => {
+      cancelled = true;
+    };
   }, [url]);
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
+    if (pdfBlob) {
+      await savePdf(pdfBlob, `${docType}-${docNum || 'document'}.pdf`);
+      return;
+    }
     if (!url) return;
     const a = document.createElement('a');
     a.href = url;
@@ -130,6 +146,10 @@ export const PublicDocumentViewPage: React.FC = () => {
         ) : !url ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center shadow-xs">
             <p className="text-sm text-slate-500">No document URL provided.</p>
+          </div>
+        ) : pdfBlob ? (
+          <div className="w-full flex-1 bg-[#F6F7F9] rounded-2xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.04)] p-3 sm:p-4 overflow-y-auto">
+            <PdfPreview blob={pdfBlob} className="w-full" />
           </div>
         ) : (
           <div className="w-full flex-1 bg-white rounded-2xl border border-slate-200 shadow-[0_4px_20px_rgba(0,0,0,0.04)] overflow-hidden min-h-[520px] flex flex-col">

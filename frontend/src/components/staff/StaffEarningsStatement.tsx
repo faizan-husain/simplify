@@ -2,7 +2,10 @@ import React, { useState, useMemo, useRef } from 'react';
 import { formatINR } from '../../lib/money';
 import { Select } from '../ui/Select';
 import { useAuth } from '../../context/AuthContext';
-import { setPrintPageSize } from '../documents/pdfExport';
+import { PDF_ENGINE, setPrintPageSize } from '../documents/pdfExport';
+import { renderPdf } from '../documents/pdf/render';
+import { savePdf, printPdf, buildPdfFilename } from '../documents/pdf/actions';
+import { simplifyScriptLogo } from '../documents/pdf/assets';
 import {
   BarChart3,
   Calendar,
@@ -118,11 +121,39 @@ export const StaffEarningsStatement: React.FC<StaffEarningsStatementProps> = ({
     ? `Fixed Salary (₹${monthlySalary.toLocaleString('en-IN')}/mo)`
     : 'Commission Based';
 
-  const handleExportPDF = () => {
+  const buildFyPdfBlob = async (): Promise<Blob> => {
+    const [{ StatementPdf, buildStaffFyEarningsStatementProps }, simplifyLogo] = await Promise.all([
+      import('../documents/pdf/templates/StatementPdf'),
+      simplifyScriptLogo(),
+    ]);
+    const props = buildStaffFyEarningsStatementProps({
+      business,
+      staffName,
+      staffMobile,
+      selectedFY,
+      isSalaried,
+      compensationModel,
+      summary: currentFYData,
+      monthlyRows: sortedMonths,
+    });
+    return await renderPdf(<StatementPdf {...props} simplifyLogo={simplifyLogo} />);
+  };
+
+  const handleExportPDF = async () => {
+    if (PDF_ENGINE === 'react-pdf') {
+      const blob = await buildFyPdfBlob();
+      await savePdf(blob, buildPdfFilename(`Staff-FY-${selectedFY}`, staffName, business?.name));
+      return;
+    }
     handlePrint();
   };
 
-  const handlePrint = () => {
+  const handlePrint = async () => {
+    if (PDF_ENGINE === 'react-pdf') {
+      const blob = await buildFyPdfBlob();
+      printPdf(blob);
+      return;
+    }
     setPrintPageSize('a4', 8);
     document.body.classList.add('printing-staff-fy-active');
     const cleanup = () => {
@@ -322,13 +353,12 @@ export const StaffEarningsStatement: React.FC<StaffEarningsStatementProps> = ({
             </div>
             <div>
               <div
-                className={`text-2xl sm:text-3xl font-black tabular-nums ${
-                  currentFYData.balance > 0
+                className={`text-2xl sm:text-3xl font-black tabular-nums ${currentFYData.balance > 0
                     ? 'text-rose-600'
                     : currentFYData.balance < 0
-                    ? 'text-blue-600'
-                    : 'text-slate-900'
-                }`}
+                      ? 'text-blue-600'
+                      : 'text-slate-900'
+                  }`}
               >
                 {currentFYData.balance < 0
                   ? `Adv ₹${Math.abs(currentFYData.balance).toLocaleString('en-IN')}`
@@ -338,8 +368,8 @@ export const StaffEarningsStatement: React.FC<StaffEarningsStatementProps> = ({
                 {currentFYData.balance > 0
                   ? 'Pending payable'
                   : currentFYData.balance < 0
-                  ? 'Advance payment'
-                  : 'Fully settled'}
+                    ? 'Advance payment'
+                    : 'Fully settled'}
               </span>
             </div>
           </div>
@@ -402,13 +432,12 @@ export const StaffEarningsStatement: React.FC<StaffEarningsStatementProps> = ({
                       <div className="text-right">
                         <span className="text-[10px] text-slate-400 uppercase font-semibold block">Balance</span>
                         <span
-                          className={`font-bold tabular-nums ${
-                            row.balance > 0
+                          className={`font-bold tabular-nums ${row.balance > 0
                               ? 'text-rose-600'
                               : row.balance < 0
-                              ? 'text-blue-600'
-                              : 'text-slate-900'
-                          }`}
+                                ? 'text-blue-600'
+                                : 'text-slate-900'
+                            }`}
                         >
                           {row.balance < 0
                             ? `Adv ₹${Math.abs(row.balance).toLocaleString('en-IN')}`
@@ -445,13 +474,12 @@ export const StaffEarningsStatement: React.FC<StaffEarningsStatementProps> = ({
                     <div className="text-right">
                       <span className="text-[10px] text-slate-400 uppercase font-semibold block">Net Balance</span>
                       <span
-                        className={`font-black tabular-nums ${
-                          currentFYData.balance > 0
+                        className={`font-black tabular-nums ${currentFYData.balance > 0
                             ? 'text-rose-600'
                             : currentFYData.balance < 0
-                            ? 'text-blue-600'
-                            : 'text-slate-900'
-                        }`}
+                              ? 'text-blue-600'
+                              : 'text-slate-900'
+                          }`}
                       >
                         {currentFYData.balance < 0
                           ? `Adv ₹${Math.abs(currentFYData.balance).toLocaleString('en-IN')}`
@@ -465,85 +493,83 @@ export const StaffEarningsStatement: React.FC<StaffEarningsStatementProps> = ({
               {/* Desktop & Print Table (hidden md:block print:block) */}
               <div className="hidden md:block print:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider text-[10px] font-semibold border-b border-slate-100">
-                  <tr>
-                    <th className="py-2.5 px-4 font-semibold">Month</th>
-                    <th className="py-2.5 px-3 font-semibold text-center">Jobs Done</th>
-                    <th className="py-2.5 px-4 font-semibold text-right">Commission Earned</th>
-                    <th className="py-2.5 px-4 font-semibold text-right">Commission Paid</th>
-                    <th className="py-2.5 px-4 font-semibold text-right">Net Balance</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {sortedMonths.map((row) => (
-                    <tr key={row.month_key} className="hover:bg-slate-50/50 transition-colors">
-                      <td className="py-2.5 px-4 font-semibold text-slate-900 text-xs">
-                        {row.month_label}
+                  <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider text-[10px] font-semibold border-b border-slate-100">
+                    <tr>
+                      <th className="py-2.5 px-4 font-semibold">Month</th>
+                      <th className="py-2.5 px-3 font-semibold text-center">Jobs Done</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Commission Earned</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Commission Paid</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Net Balance</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {sortedMonths.map((row) => (
+                      <tr key={row.month_key} className="hover:bg-slate-50/50 transition-colors">
+                        <td className="py-2.5 px-4 font-semibold text-slate-900 text-xs">
+                          {row.month_label}
+                        </td>
+                        <td className="py-2.5 px-3 text-center tabular-nums">
+                          <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold text-[11px]">
+                            {row.jobs_count}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-medium text-emerald-600 tabular-nums">
+                          {formatINR(row.earned)}
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-medium text-slate-900 tabular-nums">
+                          {formatINR(row.paid)}
+                        </td>
+                        <td className="py-2.5 px-4 text-right tabular-nums">
+                          <span
+                            className={`font-semibold ${row.balance > 0
+                                ? 'text-rose-600'
+                                : row.balance < 0
+                                  ? 'text-blue-600'
+                                  : 'text-slate-900'
+                              }`}
+                          >
+                            {row.balance < 0
+                              ? `Adv ₹${Math.abs(row.balance).toLocaleString('en-IN')}`
+                              : formatINR(row.balance)}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot className="bg-white border-t border-slate-200 font-bold text-xs text-slate-900">
+                    <tr>
+                      <td className="py-3 px-4 font-bold text-slate-900">
+                        Total (FY {selectedFY})
                       </td>
-                      <td className="py-2.5 px-3 text-center tabular-nums">
-                        <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold text-[11px]">
-                          {row.jobs_count}
+                      <td className="py-3 px-3 text-center tabular-nums">
+                        <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-900 font-bold text-[11px]">
+                          {currentFYData.jobs_count}
                         </span>
                       </td>
-                      <td className="py-2.5 px-4 text-right font-medium text-emerald-600 tabular-nums">
-                        {formatINR(row.earned)}
+                      <td className="py-3 px-4 text-right tabular-nums text-emerald-700 font-bold">
+                        {formatINR(currentFYData.earned)}
                       </td>
-                      <td className="py-2.5 px-4 text-right font-medium text-slate-900 tabular-nums">
-                        {formatINR(row.paid)}
+                      <td className="py-3 px-4 text-right tabular-nums text-slate-900 font-bold">
+                        {formatINR(currentFYData.paid)}
                       </td>
-                      <td className="py-2.5 px-4 text-right tabular-nums">
+                      <td className="py-3 px-4 text-right tabular-nums">
                         <span
-                          className={`font-semibold ${
-                            row.balance > 0
+                          className={`font-black ${currentFYData.balance > 0
                               ? 'text-rose-600'
-                              : row.balance < 0
-                              ? 'text-blue-600'
-                              : 'text-slate-900'
-                          }`}
+                              : currentFYData.balance < 0
+                                ? 'text-blue-600'
+                                : 'text-slate-900'
+                            }`}
                         >
-                          {row.balance < 0
-                            ? `Adv ₹${Math.abs(row.balance).toLocaleString('en-IN')}`
-                            : formatINR(row.balance)}
+                          {currentFYData.balance < 0
+                            ? `Adv ₹${Math.abs(currentFYData.balance).toLocaleString('en-IN')}`
+                            : formatINR(currentFYData.balance)}
                         </span>
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-                <tfoot className="bg-white border-t border-slate-200 font-bold text-xs text-slate-900">
-                  <tr>
-                    <td className="py-3 px-4 font-bold text-slate-900">
-                      Total (FY {selectedFY})
-                    </td>
-                    <td className="py-3 px-3 text-center tabular-nums">
-                      <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-900 font-bold text-[11px]">
-                        {currentFYData.jobs_count}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-right tabular-nums text-emerald-700 font-bold">
-                      {formatINR(currentFYData.earned)}
-                    </td>
-                    <td className="py-3 px-4 text-right tabular-nums text-slate-900 font-bold">
-                      {formatINR(currentFYData.paid)}
-                    </td>
-                    <td className="py-3 px-4 text-right tabular-nums">
-                      <span
-                        className={`font-black ${
-                          currentFYData.balance > 0
-                            ? 'text-rose-600'
-                            : currentFYData.balance < 0
-                            ? 'text-blue-600'
-                            : 'text-slate-900'
-                        }`}
-                      >
-                        {currentFYData.balance < 0
-                          ? `Adv ₹${Math.abs(currentFYData.balance).toLocaleString('en-IN')}`
-                          : formatINR(currentFYData.balance)}
-                      </span>
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
+                  </tfoot>
+                </table>
+              </div>
             </>
           )}
 

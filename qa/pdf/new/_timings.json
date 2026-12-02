@@ -1,0 +1,110 @@
+{
+  "invoice_standard": {
+    "ms": 2844,
+    "bytes": 54907
+  },
+  "invoice_paid": {
+    "ms": 153,
+    "bytes": 49021
+  },
+  "invoice_long": {
+    "ms": 176,
+    "bytes": 65629
+  },
+  "invoice_multipage": {
+    "ms": 382,
+    "bytes": 65567
+  },
+  "receipt_standard": {
+    "ms": 201,
+    "bytes": 51555
+  },
+  "receipt_other": {
+    "ms": 78,
+    "bytes": 44924
+  },
+  "stmt_customer_ledger": {
+    "ms": 248,
+    "bytes": 48796
+  },
+  "stmt_vendor_ledger": {
+    "ms": 120,
+    "bytes": 47758
+  },
+  "stmt_bank_passbook": {
+    "ms": 161,
+    "bytes": 47297
+  },
+  "stmt_cash_passbook": {
+    "ms": 157,
+    "bytes": 46998
+  },
+  "stmt_bank_transfers": {
+    "ms": 101,
+    "bytes": 43545
+  },
+  "stmt_staff_account": {
+    "ms": 227,
+    "bytes": 50529
+  },
+  "stmt_staff_fy_earnings": {
+    "ms": 139,
+    "bytes": 46154
+  },
+  "report_pnl": {
+    "ms": 220,
+    "bytes": 44152
+  },
+  "report_cash_bank": {
+    "ms": 119,
+    "bytes": 43464
+  },
+  "report_customer_ledger": {
+    "ms": 75,
+    "bytes": 40606
+  },
+  "report_vendor_ledger": {
+    "ms": 67,
+    "bytes": 40127
+  },
+  "report_invoices": {
+    "ms": 66,
+    "bytes": 41147
+  },
+  "report_invoices_0rows": {
+    "ms": 50,
+    "bytes": 37595
+  },
+  "report_invoices_300rows": {
+    "ms": 6212,
+    "bytes": 141886
+  },
+  "report_receipts": {
+    "ms": 107,
+    "bytes": 40631
+  },
+  "report_payments": {
+    "ms": 89,
+    "bytes": 41121
+  },
+  "report_expenses": {
+    "ms": 85,
+    "bytes": 40353
+  },
+  "report_outstanding": {
+    "ms": 101,
+    "bytes": 40676
+  },
+  "report_loans": {
+    "ms": 51,
+    "bytes": 38813
+  },
+  "report_jobs": {
+    "ms": 93,
+    "bytes": 40300
+  },
+  "report_commission": {
+    "ms": 84,
+    "bytes": 39791
+  }
+}

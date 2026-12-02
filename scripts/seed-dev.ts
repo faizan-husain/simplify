@@ -98,6 +98,17 @@ async function runSeed() {
       ON CONFLICT (email) DO UPDATE SET id = EXCLUDED.id, updated_at = now()
     `, [ownerAuthId, staff1AuthId]);
 
+    // Remove any auto-provisioned dummy business/member created by auth.users trigger (Migration 54)
+    await client.query(`
+      WITH deleted_auto_members AS (
+        DELETE FROM public.members
+        WHERE auth_user_id IN ($1, $2) AND business_id <> $3
+        RETURNING business_id
+      )
+      DELETE FROM public.businesses
+      WHERE id IN (SELECT business_id FROM deleted_auto_members) AND id <> $3
+    `, [ownerAuthId, staff1AuthId, bizId]);
+
     const actualOwnerAuthId = ownerAuthId;
     const actualStaff1AuthId = staff1AuthId;
 
@@ -110,6 +121,13 @@ async function runSeed() {
         ($1, $4, $5, 'Rajesh Sharma', '9876543210', 'OWNER', true, true),
         ($2, $4, $6, 'Amit Kumar', '9876543211', 'STAFF', true, true),
         ($3, $4, NULL, 'Suresh Verma', '9876543212', 'STAFF', false, true)
+      ON CONFLICT (auth_user_id) DO UPDATE SET
+        business_id = EXCLUDED.business_id,
+        name = EXCLUDED.name,
+        mobile = EXCLUDED.mobile,
+        role = EXCLUDED.role,
+        can_login = EXCLUDED.can_login,
+        active = EXCLUDED.active
     `, [ownerMemberId, staff1MemberId, staff2MemberId, bizId, actualOwnerAuthId, actualStaff1AuthId]);
 
 

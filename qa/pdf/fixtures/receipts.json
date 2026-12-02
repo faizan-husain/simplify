@@ -1,0 +1,89 @@
+{
+  "receipt_standard": {
+    "kind": "receipt",
+    "id": "receipt_standard",
+    "format": "a5",
+    "data": {
+      "business": {
+        "name": "Global Computers",
+        "receipt_header": "Printing & Online Works",
+        "address": "Ali Sahab Mohalla, Nandurbar",
+        "mobile": "9764971786",
+        "email": "global.graphics007@gmail.com",
+        "upi_id": "global.graphics007-2@okhdfcbank",
+        "receipt_footer": "Thank you for your prompt payment!"
+      },
+      "customer": {
+        "name": "Sayyed Restorant",
+        "mobile": "7020257442"
+      },
+      "receipt": {
+        "number": "RC-2026-27-0018",
+        "receipt_date": "2026-11-26",
+        "fy_label": "2026-27",
+        "kind": "INVOICE_PAYMENT",
+        "mode": "UPI",
+        "bank_name": "HDFC Bank",
+        "reference": "UPI/6331894012",
+        "amount": 5000,
+        "unallocated_amount": 500,
+        "notes": "Received toward menu card batch 1 and advance for flyers."
+      },
+      "allocations": [
+        {
+          "invoice_number": "INV-0004",
+          "invoice_total": 6200,
+          "allocated_amount": 4500,
+          "items": [
+            {
+              "description": "Hotel Menu Card",
+              "applicant_name": "A4 Front Back Lamination",
+              "quantity": 8,
+              "rate": 775,
+              "amount": 6200
+            }
+          ]
+        }
+      ],
+      "ledger_summary": {
+        "previous_due": 6200,
+        "remaining_due": 1700,
+        "customer_advance": 500
+      }
+    }
+  },
+  "receipt_other": {
+    "kind": "receipt",
+    "id": "receipt_other",
+    "format": "a5",
+    "data": {
+      "business": {
+        "name": "Global Computers",
+        "receipt_header": "Printing & Online Works",
+        "address": "Ali Sahab Mohalla, Nandurbar",
+        "mobile": "9764971786",
+        "upi_id": "global.graphics007-2@okhdfcbank",
+        "receipt_footer": "Thank you!"
+      },
+      "customer": {
+        "name": "Patel Paper Agencies",
+        "mobile": "9823001122"
+      },
+      "receipt": {
+        "number": "RC-2026-27-0019",
+        "receipt_date": "2026-11-29",
+        "fy_label": "2026-27",
+        "kind": "OTHER_INCOME",
+        "income_category": "Commission Received",
+        "mode": "CASH",
+        "reference": "VOUCH-44",
+        "amount": 1250,
+        "unallocated_amount": 0,
+        "notes": "Paper scrap & binding rebate settled in cash."
+      },
+      "allocations": [],
+      "ledger_summary": null
+    }
+  }
+}
+

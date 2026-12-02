@@ -16,7 +16,11 @@ import { CancelBillModal } from './CancelBillModal';
 import { RestoreBillModal } from './RestoreBillModal';
 import { BillActivityHistory } from './BillActivityHistory';
 import { InvoiceDocument } from '../documents/InvoiceDocument';
-import { setPrintPageSize, generateDocumentPdfBlob } from '../documents/pdfExport';
+import { PDF_ENGINE, setPrintPageSize, generateDocumentPdfBlob } from '../documents/pdfExport';
+import { PdfPreview } from '../documents/pdf/PdfPreview';
+import { renderPdf } from '../documents/pdf/render';
+import { savePdf, sharePdf, printPdf, buildPdfFilename } from '../documents/pdf/actions';
+import { simplifyScriptLogo } from '../documents/pdf/assets';
 import {
   normalizeCustomerMobile,
   buildInvoiceWhatsAppMessage,
@@ -65,16 +69,73 @@ export const BillDetailModal: React.FC<BillDetailModalProps> = ({
   const [isUpdateMobileOpen, setIsUpdateMobileOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState<'whatsapp_direct' | 'share_pdf' | null>(null);
   const [sharingState, setSharingState] = useState<'idle' | 'generating' | 'uploading' | 'sharing'>('idle');
+  const [a5PdfBlob, setA5PdfBlob] = useState<Blob | null>(null);
+  const [pdfLoading, setPdfLoading] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [pdfRevision, setPdfRevision] = useState(0);
   const pdfBlobCacheRef = useRef<Blob | null>(null);
+  const pdfPromiseRef = useRef<Promise<Blob> | null>(null);
 
   useEffect(() => {
     setLocalPartyMobile(invoice?.party_mobile || '');
     pdfBlobCacheRef.current = null;
-  }, [invoice?.id, invoice?.party_mobile]);
+    pdfPromiseRef.current = null;
+    setA5PdfBlob(null);
+  }, [invoice?.id, invoice?.party_mobile, invoice?.updated_at, invoice?.paid_amount]);
 
   useEffect(() => {
     pdfBlobCacheRef.current = null;
+    pdfPromiseRef.current = null;
+    setA5PdfBlob(null);
   }, [printFormat]);
+
+  const buildA5VectorBlob = async (): Promise<Blob> => {
+    if (!invoice) throw new Error('No invoice selected');
+    if (pdfBlobCacheRef.current) return pdfBlobCacheRef.current;
+    if (pdfPromiseRef.current) return pdfPromiseRef.current;
+
+    const promise = (async () => {
+      const [{ InvoicePdf }, simplifyLogo] = await Promise.all([
+        import('../documents/pdf/templates/InvoicePdf'),
+        simplifyScriptLogo(),
+      ]);
+      const blob = await renderPdf(
+        <InvoicePdf invoice={invoice} business={business} simplifyLogo={simplifyLogo} />
+      );
+      pdfBlobCacheRef.current = blob;
+      return blob;
+    })();
+
+    pdfPromiseRef.current = promise;
+    try {
+      return await promise;
+    } catch (err) {
+      pdfPromiseRef.current = null;
+      throw err;
+    }
+  };
+
+  useEffect(() => {
+    if (!open || !invoice || printFormat !== 'a5' || PDF_ENGINE !== 'react-pdf') {
+      return;
+    }
+    let cancelled = false;
+    setPdfLoading(true);
+    setPdfError(null);
+    buildA5VectorBlob()
+      .then((blob) => {
+        if (!cancelled) setA5PdfBlob(blob);
+      })
+      .catch((err: any) => {
+        if (!cancelled) setPdfError(err?.message || 'Failed to render PDF preview');
+      })
+      .finally(() => {
+        if (!cancelled) setPdfLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, invoice?.id, invoice?.updated_at, invoice?.paid_amount, printFormat, pdfRevision]);
 
   useEffect(() => {
     if (open && invoice?.customer_id && invoice.total > invoice.paid_amount) {
@@ -109,7 +170,31 @@ export const BillDetailModal: React.FC<BillDetailModalProps> = ({
           ? 'partial'
           : 'unpaid';
 
-  const handlePrint = () => {
+  const getOrGeneratePdfBlob = async (): Promise<Blob> => {
+    if (PDF_ENGINE === 'react-pdf') {
+      return await buildA5VectorBlob();
+    }
+    if (pdfBlobCacheRef.current) return pdfBlobCacheRef.current;
+    if (!docRef.current) throw new Error('Document preview not ready');
+    const blob = await generateDocumentPdfBlob(docRef.current, `bill-${invoice.number}.pdf`);
+    pdfBlobCacheRef.current = blob;
+    return blob;
+  };
+
+  const handlePrint = async () => {
+    if (printFormat === 'a5' && PDF_ENGINE === 'react-pdf') {
+      setSharingState('generating');
+      try {
+        const blob = await getOrGeneratePdfBlob();
+        printPdf(blob);
+      } catch (err: any) {
+        showToast('Failed to print PDF: ' + err.message, 'error');
+      } finally {
+        setSharingState('idle');
+      }
+      return;
+    }
+
     setPrintPageSize(
       printFormat === 'thermal58' ? 'thermal58' : printFormat === 'thermal80' ? 'thermal80' : 'a5',
       0
@@ -123,15 +208,20 @@ export const BillDetailModal: React.FC<BillDetailModalProps> = ({
     window.print();
   };
 
-  const getOrGeneratePdfBlob = async (): Promise<Blob> => {
-    if (pdfBlobCacheRef.current) return pdfBlobCacheRef.current;
-    if (!docRef.current) throw new Error('Document preview not ready');
-    const blob = await generateDocumentPdfBlob(docRef.current, `bill-${invoice.number}.pdf`);
-    pdfBlobCacheRef.current = blob;
-    return blob;
-  };
-
-  const handleDownloadPDF = () => {
+  const handleDownloadPDF = async () => {
+    if (PDF_ENGINE === 'react-pdf') {
+      setSharingState('generating');
+      try {
+        const blob = await getOrGeneratePdfBlob();
+        await savePdf(blob, buildPdfFilename('Invoice', invoice.number, business?.name));
+        showToast('Invoice PDF saved', 'success');
+      } catch (err: any) {
+        showToast('Failed to export PDF: ' + err.message, 'error');
+      } finally {
+        setSharingState('idle');
+      }
+      return;
+    }
     handlePrint();
   };
 
@@ -165,17 +255,40 @@ export const BillDetailModal: React.FC<BillDetailModalProps> = ({
   };
 
   const handleSharePDF = async () => {
-    if (!docRef.current || !invoice) return;
+    if (!invoice) return;
+    if (PDF_ENGINE !== 'react-pdf' && !docRef.current) return;
 
     setSharingState('generating');
     try {
       const pdfBlob = await getOrGeneratePdfBlob();
+      const filename = buildPdfFilename('Invoice', invoice.number, business?.name);
       setSharingState('sharing');
 
-      // 1. Attempt native Web Share API with actual PDF file
+      if (PDF_ENGINE === 'react-pdf') {
+        const res = await sharePdf(
+          pdfBlob,
+          filename,
+          `Bill #${invoice.number}`,
+          `Bill #${invoice.number} - ${business?.name || 'SIMPLIFY'}`
+        );
+        if (res.method === 'native_share') {
+          if (!res.cancelled) showToast('Invoice PDF shared successfully', 'success');
+          return;
+        }
+        const mob = normalizeCustomerMobile(localPartyMobile);
+        if (mob.valid) {
+          showToast('PDF downloaded! Opening WhatsApp link...', 'info');
+          await handleWhatsAppDirect(localPartyMobile);
+        } else {
+          showToast('PDF downloaded to your device', 'success');
+        }
+        return;
+      }
+
+      // Legacy fallback: attempt native Web Share API with actual PDF file
       const nativeRes = await sharePdfViaNativeShare({
         pdfBlob,
-        filename: `bill-${invoice.number}.pdf`,
+        filename,
         title: `Bill #${invoice.number}`,
         text: `Bill #${invoice.number} - ${business?.name || 'SIMPLIFY'}`,
       });
@@ -385,12 +498,26 @@ export const BillDetailModal: React.FC<BillDetailModalProps> = ({
             )}
 
             <div className="flex justify-center">
-              <InvoiceDocument
-                ref={docRef}
-                invoice={invoice}
-                business={business}
-                format={printFormat}
-              />
+              {printFormat === 'a5' && PDF_ENGINE === 'react-pdf' ? (
+                <PdfPreview
+                  blob={a5PdfBlob}
+                  loading={pdfLoading}
+                  error={pdfError}
+                  onRetry={() => {
+                    pdfBlobCacheRef.current = null;
+                    pdfPromiseRef.current = null;
+                    setPdfRevision((r) => r + 1);
+                  }}
+                  className="w-full"
+                />
+              ) : (
+                <InvoiceDocument
+                  ref={docRef}
+                  invoice={invoice}
+                  business={business}
+                  format={printFormat}
+                />
+              )}
             </div>
 
             {/* Complete Activity & Audit History */}

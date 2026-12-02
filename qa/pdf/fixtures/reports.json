@@ -1,0 +1,265 @@
+{
+  "report_pnl": {
+    "kind": "report",
+    "id": "report_pnl",
+    "reportType": "pnl",
+    "title": "Profit & Loss Statement",
+    "periodLabel": "FY 2026-27",
+    "data": {
+      "type": "pnl",
+      "business": { "name": "Global Computers", "mobile": "9764971786", "address": "Ali Sahab Mohalla, Nandurbar" },
+      "period_label": "FY 2026-27",
+      "income": 85000,
+      "payments": 18500,
+      "expenses": 21500,
+      "outgoing": 40000,
+      "net_profit": 45000,
+      "total_outstanding": 12400,
+      "prior_remaining_outstanding": 2400,
+      "period_outstanding": 10000,
+      "loans": { "taken": 50000, "principal_repaid": 10000, "interest_paid": 1200 },
+      "monthly_trend": [
+        { "month": "Apr 2026", "income": 12000, "outgoing": 7000, "profit": 5000 },
+        { "month": "May 2026", "income": 18000, "outgoing": 8000, "profit": 10000 },
+        { "month": "Jun 2026", "income": 25000, "outgoing": 11000, "profit": 14000 },
+        { "month": "Jul 2026", "income": 30000, "outgoing": 14000, "profit": 16000 }
+      ],
+      "expense_categories": [
+        { "category_name": "Shop Rent", "total": 14000 },
+        { "category_name": "Electricity", "total": 4500 },
+        { "category_name": "Salary / Commission", "total": 3000 }
+      ]
+    }
+  },
+  "report_cash_bank": {
+    "kind": "report",
+    "id": "report_cash_bank",
+    "reportType": "cash_bank",
+    "title": "Cash & Bank Opening & Closing Balances",
+    "periodLabel": "FY 2026-27",
+    "data": {
+      "type": "cash_bank",
+      "business": { "name": "Global Computers", "mobile": "9764971786" },
+      "total_opening_balance": 35000,
+      "total_in": 19000,
+      "total_out": 8500,
+      "total_closing_balance": 45500,
+      "rows": [
+        { "account_name": "Cash in Hand", "sub_label": "Physical Cash Drawer", "entry_source": "MANUAL", "effective_date": "2026-04-01", "opening_balance": 10000, "total_in": 7000, "total_out": 2500, "closing_balance": 14500 },
+        { "account_name": "HDFC Bank", "sub_label": "Current A/C · XXXX1111", "entry_source": "AUTO_FY_ROLLOVER", "effective_date": "2026-04-01", "opening_balance": 25000, "total_in": 12000, "total_out": 6000, "closing_balance": 31000 }
+      ]
+    }
+  },
+  "report_customer_ledger": {
+    "kind": "report",
+    "id": "report_customer_ledger",
+    "reportType": "customer_ledger",
+    "title": "Customer Ledger & Balances",
+    "periodLabel": "All Active Accounts",
+    "data": {
+      "type": "customer_ledger",
+      "business": { "name": "Global Computers", "mobile": "9764971786" },
+      "total_billed": 48000,
+      "total_paid": 35600,
+      "total_due": 12400,
+      "total_advance": 500,
+      "rows": [
+        { "id": "c1", "customer_name": "Sayyed Restorant", "customer_mobile": "7020257442", "opening_balance": 2000, "period_billed": 6200, "period_paid": 0, "closing_due": 8200, "advance": 0 },
+        { "id": "c2", "customer_name": "Aarav Mart", "customer_mobile": "9822334455", "opening_balance": 0, "period_billed": 41800, "period_paid": 37600, "closing_due": 4200, "advance": 500 }
+      ]
+    }
+  },
+  "report_vendor_ledger": {
+    "kind": "report",
+    "id": "report_vendor_ledger",
+    "reportType": "vendor_ledger",
+    "title": "Vendor Ledger & Supplier Payments",
+    "periodLabel": "All Active Accounts",
+    "data": {
+      "type": "vendor_ledger",
+      "business": { "name": "Global Computers", "mobile": "9764971786" },
+      "total_paid": 18500,
+      "total_cash_paid": 3500,
+      "total_bank_paid": 15000,
+      "vendor_count": 2,
+      "rows": [
+        { "id": "v1", "vendor_name": "Mahalaxmi Paper", "vendor_mobile": "9811223344", "cash_paid": 3500, "bank_paid": 15000, "total_paid": 18500, "payment_count": 2, "last_payment_date": "2026-11-02" }
+      ]
+    }
+  },
+  "report_invoices": {
+    "kind": "report",
+    "id": "report_invoices",
+    "reportType": "invoices",
+    "title": "Bills & Invoices Register",
+    "periodLabel": "FY 2026-27",
+    "data": {
+      "type": "invoices",
+      "business": { "name": "Global Computers", "mobile": "9764971786" },
+      "total_billed": 16200,
+      "total_paid": 10000,
+      "total_balance": 6200,
+      "count": 2,
+      "rows": [
+        { "id": "i1", "number": "INV-0004", "invoice_date": "2026-11-24", "due_date": "2026-12-01", "party_name": "Sayyed Restorant", "party_mobile": "7020257442", "total": 6200, "paid_amount": 0, "balance": 6200, "status": "ACTIVE", "is_overdue": false },
+        { "id": "i2", "number": "INV-0005", "invoice_date": "2026-11-25", "due_date": "2026-11-25", "party_name": "Walk-in", "party_mobile": null, "total": 10000, "paid_amount": 10000, "balance": 0, "status": "ACTIVE", "is_overdue": false }
+      ]
+    }
+  },
+  "report_invoices_0rows": {
+    "kind": "report",
+    "id": "report_invoices_0rows",
+    "reportType": "invoices",
+    "title": "Bills & Invoices Register",
+    "periodLabel": "Today",
+    "data": {
+      "type": "invoices",
+      "business": { "name": "Global Computers", "mobile": "9764971786" },
+      "total_billed": 0,
+      "total_paid": 0,
+      "total_balance": 0,
+      "count": 0,
+      "rows": []
+    }
+  },
+  "report_invoices_300rows": {
+    "kind": "report",
+    "id": "report_invoices_300rows",
+    "reportType": "invoices",
+    "title": "Bills & Invoices Register",
+    "periodLabel": "FY 2026-27",
+    "generateRowsCount": 300,
+    "data": {
+      "type": "invoices",
+      "business": { "name": "Global Computers", "mobile": "9764971786" },
+      "total_billed": 450000,
+      "total_paid": 300000,
+      "total_balance": 150000,
+      "count": 300,
+      "rows": []
+    }
+  },
+  "report_receipts": {
+    "kind": "report",
+    "id": "report_receipts",
+    "reportType": "receipts",
+    "title": "Receipts & Income Register",
+    "periodLabel": "FY 2026-27",
+    "data": {
+      "type": "receipts",
+      "business": { "name": "Global Computers", "mobile": "9764971786" },
+      "total_amount": 15000,
+      "count": 2,
+      "rows": [
+        { "id": "r1", "number": "RC-2026-27-0001", "receipt_date": "2026-11-25", "customer_name": "Sayyed Restorant", "kind": "INVOICE_PAYMENT", "mode": "UPI", "amount": 10000, "unallocated_amount": 0 },
+        { "id": "r2", "number": "RC-2026-27-0002", "receipt_date": "2026-11-27", "customer_name": "Walk-in", "kind": "OTHER_INCOME", "income_category": "Commission Received", "mode": "CASH", "amount": 5000, "unallocated_amount": 0 }
+      ]
+    }
+  },
+  "report_payments": {
+    "kind": "report",
+    "id": "report_payments",
+    "reportType": "payments",
+    "title": "Vendor Payments Register",
+    "periodLabel": "FY 2026-27",
+    "data": {
+      "type": "payments",
+      "business": { "name": "Global Computers", "mobile": "9764971786" },
+      "total_amount": 18500,
+      "count": 2,
+      "rows": [
+        { "id": "p1", "payment_date": "2026-10-12", "vendor_name": "Mahalaxmi Paper", "description": "Art Card Paper", "invoice_number": "INV-0004", "mode": "BANK", "amount": 15000 },
+        { "id": "p2", "payment_date": "2026-11-02", "vendor_name": "Nandurbar Ink Supplies", "description": "CMYK Toner", "invoice_number": null, "mode": "CASH", "amount": 3500 }
+      ]
+    }
+  },
+  "report_expenses": {
+    "kind": "report",
+    "id": "report_expenses",
+    "reportType": "expenses",
+    "title": "Operating Expenses Register",
+    "periodLabel": "FY 2026-27",
+    "data": {
+      "type": "expenses",
+      "business": { "name": "Global Computers", "mobile": "9764971786" },
+      "total_amount": 18500,
+      "count": 2,
+      "rows": [
+        { "id": "e1", "expense_date": "2026-10-05", "category_name": "Shop Rent", "description": "October Shop Rent", "payee": "Patil Complex", "mode": "BANK", "amount": 14000 },
+        { "id": "e2", "expense_date": "2026-11-10", "category_name": "Electricity", "description": "Commercial Meter", "payee": "MSEDCL", "mode": "UPI", "amount": 4500 }
+      ]
+    }
+  },
+  "report_outstanding": {
+    "kind": "report",
+    "id": "report_outstanding",
+    "reportType": "outstanding",
+    "title": "Accounts Receivable (Dues)",
+    "periodLabel": "FY 2026-27",
+    "data": {
+      "type": "outstanding",
+      "business": { "name": "Global Computers", "mobile": "9764971786" },
+      "to": "2027-03-31",
+      "total_outstanding": 12400,
+      "prior_remaining_outstanding": 2400,
+      "period_outstanding": 10000,
+      "total_overdue": 6200,
+      "customer_count": 2,
+      "rows": [
+        { "id": "c1", "customer_name": "Sayyed Restorant", "customer_mobile": "7020257442", "total_billed": 8200, "total_paid": 0, "prior_remaining_balance": 2000, "balance": 8200, "overdue_balance": 6200 },
+        { "id": "c2", "customer_name": "Aarav Mart", "customer_mobile": "9822334455", "total_billed": 14200, "total_paid": 10000, "prior_remaining_balance": 400, "balance": 4200, "overdue_balance": 0 }
+      ]
+    }
+  },
+  "report_loans": {
+    "kind": "report",
+    "id": "report_loans",
+    "reportType": "loans",
+    "title": "Loans & Capital Ledger Statement",
+    "periodLabel": "FY 2026-27",
+    "data": {
+      "type": "loans",
+      "business": { "name": "Global Computers", "mobile": "9764971786" },
+      "total_taken": 50000,
+      "total_principal_repaid": 10000,
+      "total_outstanding": 40000,
+      "rows": [
+        { "id": "l1", "lender_name": "Bajaj Finance Business Loan", "loan_date": "2026-05-01", "taken_amount": 50000, "principal_repaid": 10000, "interest_paid": 1200, "current_outstanding": 40000 }
+      ]
+    }
+  },
+  "report_jobs": {
+    "kind": "report",
+    "id": "report_jobs",
+    "reportType": "jobs",
+    "title": "Job Tracking & Work Orders",
+    "periodLabel": "FY 2026-27",
+    "data": {
+      "type": "jobs",
+      "business": { "name": "Global Computers", "mobile": "9764971786" },
+      "count": 2,
+      "rows": [
+        { "id": "j1", "job_type_name": "Passport Fresh Application", "party_name": "Shaikh Imran", "applicant_name": "Shaikh Zoya", "assigned_staff_name": "Amit Kumar", "invoice_number": "INV-0001", "amount": 2500, "deadline_date": "2026-12-04", "status": "IN_PROGRESS" },
+        { "id": "j2", "job_type_name": "Gazette Name Change", "party_name": "Kulkarni R", "applicant_name": "Kulkarni Neha", "assigned_staff_name": "Amit Kumar", "invoice_number": "INV-0002", "amount": 1800, "deadline_date": "2026-11-28", "status": "COMPLETED" }
+      ]
+    }
+  },
+  "report_commission": {
+    "kind": "report",
+    "id": "report_commission",
+    "reportType": "commission",
+    "title": "Staff Commission Audit",
+    "periodLabel": "FY 2026-27",
+    "data": {
+      "type": "commission",
+      "business": { "name": "Global Computers", "mobile": "9764971786" },
+      "total_amount": 650,
+      "count": 2,
+      "rows": [
+        { "id": "cm1", "staff_name": "Amit Kumar", "job_type_name": "Passport Fresh Application", "base_amount": 2500, "percent": 15, "amount": 375, "earned_at": "2026-11-20", "status": "EARNED" },
+        { "id": "cm2", "staff_name": "Amit Kumar", "job_type_name": "Gazette Name Change", "base_amount": 2750, "percent": 10, "amount": 275, "earned_at": null, "status": "UPCOMING" }
+      ]
+    }
+  }
+}
+

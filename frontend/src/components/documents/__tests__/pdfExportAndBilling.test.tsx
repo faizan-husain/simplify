@@ -217,3 +217,37 @@ describe('PDF Export & Print Layout Formatting', () => {
     expect(typeof generateReportPdfBlob).toBe('function');
   });
 });
+
+import { PDF_ENGINE } from '../pdfExport';
+import { buildPdfFilename, sanitizePdfFilename } from '../pdf/actions';
+import { qrPath } from '../pdf/qr';
+import { formatPdfINR, formatPdfDate } from '../pdf/tokens';
+
+describe('Vector @react-pdf/renderer Document Architecture', () => {
+  it('defaults PDF_ENGINE flag to pure client-side react-pdf', () => {
+    expect(PDF_ENGINE).toBe('react-pdf');
+  });
+
+  it('builds safe, consistent filenames for Preview, Save, Share, and Print', () => {
+    expect(sanitizePdfFilename('INV-2026/001 #Test')).toBe('INV-2026-001-Test');
+    expect(buildPdfFilename('Invoice', '#INV-0004', 'Global Computers')).toBe(
+      'Invoice_INV-0004_Global-Computers.pdf'
+    );
+    expect(buildPdfFilename('Receipt', 'RC-101', null)).toBe('Receipt_RC-101.pdf');
+  });
+
+  it('formats INR and dates deterministically in point-space helpers', () => {
+    expect(formatPdfINR(6200)).toBe('₹6,200');
+    expect(formatPdfINR(99999999.99)).toBe('₹9,99,99,999.99');
+    expect(formatPdfINR(0)).toBe('₹0');
+    expect(formatPdfDate('2026-11-24')).toBe('24 Nov 2026');
+    expect(formatPdfDate(null)).toBe('—');
+  });
+
+  it('generates deterministic vector SVG QR paths for UPI payloads', () => {
+    const res = qrPath('upi://pay?pa=global.graphics007-2@okhdfcbank&pn=Global&am=6200.00&cu=INR');
+    expect(res.size).toBeGreaterThanOrEqual(21);
+    expect(res.d.startsWith('M')).toBe(true);
+    expect(res.d.length).toBeGreaterThan(100);
+  });
+});

@@ -7,7 +7,10 @@ import { getErrorMessage, t } from '../../i18n';
 import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
 import { useToast } from '../ui/Toast';
-import { setPrintPageSize } from '../documents/pdfExport';
+import { PDF_ENGINE, setPrintPageSize } from '../documents/pdfExport';
+import { renderPdf } from '../documents/pdf/render';
+import { savePdf, printPdf, buildPdfFilename } from '../documents/pdf/actions';
+import { simplifyScriptLogo } from '../documents/pdf/assets';
 import { Printer, Download, Plus, Share2, Building2 } from 'lucide-react';
 
 export interface CustomerLedgerModalProps {
@@ -145,7 +148,32 @@ export const CustomerLedgerModal: React.FC<CustomerLedgerModalProps> = ({
     }
   }, [open, customerId, period]);
 
-  const handlePrint = () => {
+  const buildStatementBlob = async (): Promise<Blob> => {
+    const [{ StatementPdf, buildCustomerLedgerStatementProps }, simplifyLogo] = await Promise.all([
+      import('../documents/pdf/templates/StatementPdf'),
+      simplifyScriptLogo(),
+    ]);
+    const props = buildCustomerLedgerStatementProps({
+      business,
+      customer,
+      periodLabel: getPeriodLabel(),
+      showOpening: period === 'YEAR' || Number(summary?.opening_balance || 0) !== 0,
+      summary,
+      entries,
+    });
+    return await renderPdf(<StatementPdf {...props} simplifyLogo={simplifyLogo} />);
+  };
+
+  const handlePrint = async () => {
+    if (PDF_ENGINE === 'react-pdf') {
+      try {
+        const blob = await buildStatementBlob();
+        printPdf(blob);
+      } catch (err: any) {
+        showToast('Failed to print PDF: ' + err.message, 'error');
+      }
+      return;
+    }
     setPrintPageSize('a4', 8);
     document.body.classList.add('printing-statement-active');
     const cleanup = () => {
@@ -156,7 +184,17 @@ export const CustomerLedgerModal: React.FC<CustomerLedgerModalProps> = ({
     window.print();
   };
 
-  const handleExportPDF = () => {
+  const handleExportPDF = async () => {
+    if (PDF_ENGINE === 'react-pdf') {
+      try {
+        const blob = await buildStatementBlob();
+        await savePdf(blob, buildPdfFilename('Customer-Ledger', customer?.name, business?.name));
+        showToast('Customer statement PDF saved', 'success');
+      } catch (err: any) {
+        showToast('Failed to export PDF: ' + err.message, 'error');
+      }
+      return;
+    }
     handlePrint();
   };
 
@@ -379,9 +417,8 @@ export const CustomerLedgerModal: React.FC<CustomerLedgerModalProps> = ({
               <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-2xs">
                 <div className="text-slate-500 text-[11px] font-medium">{t('dues.title')}</div>
                 <div
-                  className={`text-base font-semibold tabular-nums mt-0.5 ${
-                    summary.balance > 0 ? 'text-rose-600' : 'text-slate-900'
-                  }`}
+                  className={`text-base font-semibold tabular-nums mt-0.5 ${summary.balance > 0 ? 'text-rose-600' : 'text-slate-900'
+                    }`}
                 >
                   {formatINR(summary.balance)}
                 </div>
@@ -437,15 +474,15 @@ export const CustomerLedgerModal: React.FC<CustomerLedgerModalProps> = ({
                             e.type === 'INVOICE'
                               ? 'bg-slate-100 text-slate-700'
                               : e.type === 'RECEIPT'
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-slate-100 text-slate-500'
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-slate-100 text-slate-500'
                           )}
                         >
                           {e.type === 'OPENING_BALANCE'
                             ? 'Opening'
                             : e.type === 'INVOICE'
-                            ? 'Bill'
-                            : 'Receipt'}
+                              ? 'Bill'
+                              : 'Receipt'}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 text-text">
@@ -467,9 +504,8 @@ export const CustomerLedgerModal: React.FC<CustomerLedgerModalProps> = ({
                         {e.credit > 0 ? formatINR(e.credit) : '—'}
                       </td>
                       <td
-                        className={`py-2.5 px-3 text-right font-semibold tabular-nums whitespace-nowrap ${
-                          e.running_balance > 0 ? 'text-danger-fg' : 'text-text'
-                        }`}
+                        className={`py-2.5 px-3 text-right font-semibold tabular-nums whitespace-nowrap ${e.running_balance > 0 ? 'text-danger-fg' : 'text-text'
+                          }`}
                       >
                         {formatINR(e.running_balance)}
                       </td>

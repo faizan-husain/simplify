@@ -1,0 +1,145 @@
+{
+  "invoice_standard": {
+    "kind": "invoice",
+    "id": "invoice_standard",
+    "format": "a5",
+    "business": {
+      "name": "Global Computers",
+      "receipt_header": "Printing & Online Works",
+      "address": "Ali Sahab Mohalla, Nandurbar",
+      "mobile": "9764971786",
+      "email": "global.graphics007@gmail.com",
+      "upi_id": "global.graphics007-2@okhdfcbank",
+      "footer_text": null
+    },
+    "invoice": {
+      "number": "INV-0004",
+      "invoice_date": "2026-11-24",
+      "due_date": "2026-12-01",
+      "party_name": "Sayyed Restorant",
+      "party_mobile": "7020257442",
+      "subtotal": 6200,
+      "discount_type": "NONE",
+      "discount_amount": 0,
+      "total": 6200,
+      "paid_amount": 0,
+      "notes": null,
+      "invoice_items": [
+        {
+          "description": "Hotel Menu Card",
+          "applicant_name": "A4 size Front Back with Lamination and Spiral Binding",
+          "quantity": 8,
+          "rate": 775,
+          "amount": 6200
+        }
+      ]
+    }
+  },
+  "invoice_paid": {
+    "kind": "invoice",
+    "id": "invoice_paid",
+    "format": "a5",
+    "business": {
+      "name": "Global Computers",
+      "receipt_header": "Printing & Online Works",
+      "address": "Ali Sahab Mohalla, Nandurbar",
+      "mobile": "9764971786",
+      "email": "global.graphics007@gmail.com",
+      "upi_id": "global.graphics007-2@okhdfcbank",
+      "footer_text": "Goods once sold will not be taken back.\nSubject to Nandurbar jurisdiction."
+    },
+    "invoice": {
+      "number": "INV-0098",
+      "invoice_date": "2026-11-28",
+      "due_date": "2026-11-28",
+      "party_name": "Aarav Stationery Mart",
+      "party_mobile": "9822334455",
+      "subtotal": 125000,
+      "discount_type": "FLAT",
+      "discount_amount": 5000,
+      "total": 120000,
+      "paid_amount": 120000,
+      "notes": "Delivered with sealed box.",
+      "invoice_items": [
+        {
+          "description": "Brochure Printing (300 GSM Gloss)",
+          "applicant_name": "Tri-fold Colour Batch #4",
+          "quantity": 2500,
+          "rate": 40,
+          "amount": 100000
+        },
+        {
+          "description": "PVC ID Cards with Lanyard",
+          "quantity": 500,
+          "rate": 50,
+          "amount": 25000
+        }
+      ]
+    }
+  },
+  "invoice_long": {
+    "kind": "invoice",
+    "id": "invoice_long",
+    "format": "a5",
+    "business": {
+      "name": "Shri Ganesh Digital Documentation & Multiservices Center Pvt",
+      "receipt_header": "Government Seva, Aadhaar, PAN, Passport & Commercial Printing Hub",
+      "address": "Shop 14-18, Ground Floor, Sardar Patel Commercial Arcade, Station Road, Nandurbar 425412",
+      "mobile": "9876543210",
+      "email": "contact.shriganeshdigitalservices@example.com",
+      "upi_id": "shriganeshdigitalhub98765@okicici",
+      "footer_text": "Thank you for choosing our authorized service counter. Keep this bill for tracking."
+    },
+    "invoice": {
+      "number": "INV-2026-27-1042",
+      "invoice_date": "2026-11-30",
+      "due_date": "2026-12-15",
+      "party_name": "Mohammed Abdul Rahman Siddiqui Enterprise & General Trading Co",
+      "party_mobile": "9890112233",
+      "subtotal": 99999999.99,
+      "discount_type": "PERCENT",
+      "discount_amount": 9999999.99,
+      "total": 90000000,
+      "paid_amount": 45000000,
+      "notes": "Part advance cleared via RTGS transfer; balance payable before dispatch.",
+      "invoice_items": [
+        {
+          "description": "Enterprise Bulk Smart Card & Document Lamination Contract Package (Annual SLA)",
+          "applicant_name": "Department: North Zone Municipal Corporation Archive Digitization Project",
+          "quantity": 1000.5,
+          "rate": 99950.02,
+          "amount": 99999999.99
+        }
+      ]
+    }
+  },
+  "invoice_multipage": {
+    "kind": "invoice",
+    "id": "invoice_multipage",
+    "format": "a5",
+    "business": {
+      "name": "Global Computers",
+      "receipt_header": "Printing & Online Works",
+      "address": "Ali Sahab Mohalla, Nandurbar",
+      "mobile": "9764971786",
+      "email": "global.graphics007@gmail.com",
+      "upi_id": "global.graphics007-2@okhdfcbank",
+      "footer_text": "All prices inclusive of finishing charges."
+    },
+    "invoice": {
+      "number": "INV-0125",
+      "invoice_date": "2026-12-01",
+      "due_date": "2026-12-10",
+      "party_name": "Khandesh Vidya Prasarak Mandal",
+      "party_mobile": "9422789012",
+      "subtotal": 28000,
+      "discount_type": "NONE",
+      "discount_amount": 0,
+      "total": 28000,
+      "paid_amount": 10000,
+      "notes": "28 itemized job deliverables.",
+      "invoice_items_count": 28
+    }
+  }
+}
+

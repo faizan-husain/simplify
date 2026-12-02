@@ -1,0 +1,120 @@
+{
+  "stmt_customer_ledger": {
+    "kind": "statement",
+    "subtype": "customer_ledger",
+    "id": "stmt_customer_ledger",
+    "business": {
+      "name": "Global Computers",
+      "address": "Ali Sahab Mohalla, Nandurbar",
+      "mobile": "9764971786",
+      "upi_id": "global.graphics007-2@okhdfcbank"
+    },
+    "party": { "name": "Sayyed Restorant", "mobile": "7020257442" },
+    "periodLabel": "Financial Year 2026-27",
+    "showOpening": true,
+    "summary": { "opening_balance": 2000, "period_billed": 11200, "period_paid": 7000, "balance": 6200, "advance": 0 },
+    "entries": [
+      { "entry_date": "2026-04-01", "type": "OPENING_BALANCE", "ref": "Opening Balance", "details": "Brought forward from FY 2025-26", "debit": 0, "credit": 0, "running_balance": 2000 },
+      { "entry_date": "2026-06-12", "type": "INVOICE", "ref": "#INV-0001", "details": "Flex Banner 10x4ft", "debit": 5000, "credit": 0, "running_balance": 7000 },
+      { "entry_date": "2026-07-01", "type": "RECEIPT", "ref": "#RC-0003", "details": "UPI · HDFC", "debit": 0, "credit": 7000, "running_balance": 0 },
+      { "entry_date": "2026-11-24", "type": "INVOICE", "ref": "#INV-0004", "details": "Hotel Menu Card (x8)", "debit": 6200, "credit": 0, "running_balance": 6200 }
+    ]
+  },
+  "stmt_vendor_ledger": {
+    "kind": "statement",
+    "subtype": "vendor_ledger",
+    "id": "stmt_vendor_ledger",
+    "business": { "name": "Global Computers", "address": "Ali Sahab Mohalla, Nandurbar", "mobile": "9764971786" },
+    "party": { "name": "Mahalaxmi Paper & Binding", "mobile": "9811223344" },
+    "periodLabel": "Financial Year 2026-27",
+    "summary": { "total_paid": 18500, "cash_paid": 3500, "bank_paid": 15000, "payment_count": 2 },
+    "payments": [
+      { "id": "p1", "payment_date": "2026-10-12", "description": "A4 300GSM Art Card Reams", "mode": "BANK", "bank_name": "HDFC Bank", "invoice_number": "INV-0004", "amount": 15000, "notes": "NEFT #8812" },
+      { "id": "p2", "payment_date": "2026-11-02", "description": "Spiral Binding Coils Box", "mode": "CASH", "bank_name": null, "invoice_number": null, "amount": 3500, "notes": null }
+    ]
+  },
+  "stmt_bank_passbook": {
+    "kind": "statement",
+    "subtype": "bank_passbook",
+    "id": "stmt_bank_passbook",
+    "business": { "name": "Global Computers", "address": "Ali Sahab Mohalla, Nandurbar", "mobile": "9764971786", "upi_id": "global.graphics007-2@okhdfcbank" },
+    "periodLabel": "Financial Year 2026-27",
+    "selectedBank": { "id": "b1", "bank_name": "HDFC Bank", "account_name": "Current A/C", "account_number": "XXXX1111" },
+    "openingBalance": 25000,
+    "closingBalance": 28000,
+    "totalIn": 5000,
+    "totalOut": 2000,
+    "netFlow": 3000,
+    "entries": [
+      { "id": "ob1", "txn_date": "2026-04-01", "txn_type": "OPENING_BALANCE", "direction": "OPENING", "in_amount": 0, "out_amount": 0, "running_balance": 25000, "bank_label": "HDFC Bank ••1111", "entry_source": "MANUAL", "description": "Initial Bank Opening Balance" },
+      { "id": "r1", "txn_date": "2026-06-10", "txn_type": "RECEIPT", "direction": "IN", "in_amount": 5000, "out_amount": 0, "running_balance": 30000, "bank_label": "HDFC Bank ••1111", "party_name": "Sayyed Restorant", "ref_no": "#RC-0018", "mode": "UPI" },
+      { "id": "e1", "txn_date": "2026-08-18", "txn_type": "EXPENSE", "direction": "OUT", "in_amount": 0, "out_amount": 2000, "running_balance": 28000, "bank_label": "HDFC Bank ••1111", "party_name": "Electricity", "description": "MSEB Bill Aug", "mode": "BANK" }
+    ]
+  },
+  "stmt_cash_passbook": {
+    "kind": "statement",
+    "subtype": "cash_passbook",
+    "id": "stmt_cash_passbook",
+    "business": { "name": "Global Computers", "address": "Ali Sahab Mohalla, Nandurbar", "mobile": "9764971786" },
+    "periodLabel": "Financial Year 2026-27",
+    "isCashSelected": true,
+    "openingBalance": 10000,
+    "closingBalance": 12500,
+    "totalIn": 4000,
+    "totalOut": 1500,
+    "netFlow": 2500,
+    "entries": [
+      { "id": "obc", "txn_date": "2026-04-01", "txn_type": "OPENING_BALANCE", "direction": "OPENING", "in_amount": 0, "out_amount": 0, "running_balance": 10000, "bank_label": "Cash in Hand", "entry_source": "AUTO_FY_ROLLOVER", "description": "FY Rollover Carried Forward" },
+      { "id": "rc1", "txn_date": "2026-07-02", "txn_type": "RECEIPT", "direction": "IN", "in_amount": 4000, "out_amount": 0, "running_balance": 14000, "bank_label": "Cash in Hand", "party_name": "Walk-in", "ref_no": "#RC-0005", "mode": "CASH" },
+      { "id": "ex1", "txn_date": "2026-09-12", "txn_type": "EXPENSE", "direction": "OUT", "in_amount": 0, "out_amount": 1500, "running_balance": 12500, "bank_label": "Cash in Hand", "party_name": "Tea & Stationery", "description": "Counter petty cash", "mode": "CASH" }
+    ]
+  },
+  "stmt_bank_transfers": {
+    "kind": "statement",
+    "subtype": "bank_transfers",
+    "id": "stmt_bank_transfers",
+    "business": { "name": "Global Computers", "address": "Ali Sahab Mohalla, Nandurbar", "mobile": "9764971786" },
+    "periodLabel": "Financial Year 2026-27",
+    "transfers": [
+      { "id": "t1", "transfer_date": "2026-10-01", "transfer_type": "CASH_TO_BANK", "to_bank_name": "State Bank of India", "amount": 5000, "reference": "DEP-101", "notes": "Cash deposit" },
+      { "id": "t2", "transfer_date": "2026-11-05", "transfer_type": "BANK_TO_BANK", "from_bank_name": "HDFC Bank", "to_bank_name": "State Bank of India", "amount": 8000, "reference": "NEFT-42", "notes": "Vendor settlement reserve" }
+    ]
+  },
+  "stmt_staff_account": {
+    "kind": "statement",
+    "subtype": "staff_account",
+    "id": "stmt_staff_account",
+    "business": { "name": "Global Computers", "address": "Ali Sahab Mohalla, Nandurbar", "mobile": "9764971786" },
+    "staffInfo": { "name": "Amit Kumar", "mobile": "9876543211" },
+    "periodLabel": "This Financial Year",
+    "totalDue": 4500,
+    "totalPaid": 3000,
+    "balancePayable": 1500,
+    "upcomingComm": 400,
+    "isSalaried": false,
+    "entries": [
+      { "invoice_number": "INV-0002", "completed_at": "2026-10-12", "job_type_name": "Passport Application", "applicant_name": "Ramesh Patil", "party_name": "Patil Family", "party_mobile": "9822110099", "job_amount": 3000, "commission_percent": 15, "commission_amount": 450 },
+      { "invoice_number": "INV-0008", "completed_at": "2026-11-18", "job_type_name": "PAN & Gazette", "applicant_name": "Sneha Deshmukh", "party_name": "Deshmukh", "job_amount": 2000, "commission_percent": 10, "commission_amount": 200 }
+    ],
+    "payouts": [
+      { "payout_date": "2026-11-01", "mode": "UPI", "notes": "Oct settlement", "amount": 3000 }
+    ]
+  },
+  "stmt_staff_fy_earnings": {
+    "kind": "statement",
+    "subtype": "staff_fy_earnings",
+    "id": "stmt_staff_fy_earnings",
+    "business": { "name": "Global Computers", "address": "Ali Sahab Mohalla, Nandurbar", "mobile": "9764971786" },
+    "staffInfo": { "name": "Amit Kumar", "mobile": "9876543211" },
+    "selectedFY": "2026-27",
+    "isSalaried": false,
+    "summary": { "jobs_count": 22, "earned": 8400, "paid": 6000, "balance": 2400 },
+    "monthlyRows": [
+      { "month_label": "Apr 2026", "jobs_count": 4, "earned": 1200, "paid": 1000, "balance": 200 },
+      { "month_label": "May 2026", "jobs_count": 6, "earned": 2100, "paid": 2000, "balance": 100 },
+      { "month_label": "Jun 2026", "jobs_count": 5, "earned": 1900, "paid": 1500, "balance": 400 },
+      { "month_label": "Jul 2026", "jobs_count": 7, "earned": 3200, "paid": 1500, "balance": 1700 }
+    ]
+  }
+}
+

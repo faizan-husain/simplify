@@ -28,6 +28,7 @@ const RecentlyDeletedPage = lazy(() => import('./pages/RecentlyDeletedPage').the
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })));
 const PublicDocumentViewPage = lazy(() => import('./pages/PublicDocumentViewPage').then((m) => ({ default: m.PublicDocumentViewPage })));
 const KitPage = lazy(() => import('./pages/KitPage').then((m) => ({ default: m.KitPage })));
+const PdfHarnessPage = lazy(() => import('./pages/qa/PdfHarnessPage').then((m) => ({ default: m.PdfHarnessPage })));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -51,6 +52,7 @@ export function App() {
                     <Route path="/login" element={<LoginPage />} />
                     <Route path="/register" element={<RegisterPage />} />
                     <Route path="/view/document" element={<PublicDocumentViewPage />} />
+                    <Route path="/_qa/pdf-harness" element={<PdfHarnessPage />} />
 
                     <Route path="/" element={<Layout />}>
                       <Route index element={<DashboardPage />} />
