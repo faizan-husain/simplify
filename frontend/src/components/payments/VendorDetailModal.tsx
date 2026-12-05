@@ -138,7 +138,16 @@ export const VendorDetailModal: React.FC<VendorDetailModalProps> = ({
         });
         setBills(d.bills || []);
         setPayments(d.payments || []);
-        setEntries(d.entries || []);
+        const sortedEntries = [...(d.entries || [])].sort((a: any, b: any) => {
+          const dateCmp = String(a?.txn_date || '').localeCompare(String(b?.txn_date || ''));
+          if (dateCmp !== 0) return dateCmp;
+          const ordCmp = Number(a?.sort_ord ?? 0) - Number(b?.sort_ord ?? 0);
+          if (ordCmp !== 0) return ordCmp;
+          const tsCmp = String(a?.sort_ts || '').localeCompare(String(b?.sort_ts || ''));
+          if (tsCmp !== 0) return tsCmp;
+          return String(a?.id || '').localeCompare(String(b?.id || ''));
+        });
+        setEntries(sortedEntries);
       }
     } catch (err: any) {
       showToast(getErrorMessage(err.message), 'error');

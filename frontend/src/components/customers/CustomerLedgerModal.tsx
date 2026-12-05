@@ -134,7 +134,14 @@ export const CustomerLedgerModal: React.FC<CustomerLedgerModalProps> = ({
       setCustomer(res.customer);
       setBusiness(res.business);
       setSummary(res.summary);
-      setEntries(res.entries || []);
+      const sortedEntries = [...(res.entries || [])].sort((a: any, b: any) => {
+        if (a?.type === 'OPENING_BALANCE' && b?.type !== 'OPENING_BALANCE') return -1;
+        if (b?.type === 'OPENING_BALANCE' && a?.type !== 'OPENING_BALANCE') return 1;
+        const dateCmp = String(a?.entry_date || '').localeCompare(String(b?.entry_date || ''));
+        if (dateCmp !== 0) return dateCmp;
+        return String(a?.sort_ts || a?.created_at || '').localeCompare(String(b?.sort_ts || b?.created_at || ''));
+      });
+      setEntries(sortedEntries);
     } catch (err: any) {
       showToast(getErrorMessage(err.message), 'error');
     } finally {
