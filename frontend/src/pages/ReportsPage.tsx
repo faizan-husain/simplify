@@ -1084,35 +1084,37 @@ export const ReportsPage: React.FC = () => {
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <Card className="p-4 border border-slate-200/90 rounded-2xl bg-white shadow-2xs">
-                      <div className="text-xs text-slate-500 font-medium">Total Paid to Vendors</div>
-                      <div className="text-xl font-bold text-danger tabular-nums mt-1">
+                      <div className="text-xs text-slate-500 font-medium">Total Billed (Vendors)</div>
+                      <div className="text-xl font-bold text-slate-900 tabular-nums mt-1">
+                        {formatINR(reportData.total_billed || 0)}
+                      </div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">{reportData.vendor_count || 0} suppliers</div>
+                    </Card>
+
+                    <Card className="p-4 border border-slate-200/90 rounded-2xl bg-white shadow-2xs">
+                      <div className="text-xs text-slate-500 font-medium">Total Paid Out</div>
+                      <div className="text-xl font-bold text-slate-900 tabular-nums mt-1">
                         {formatINR(reportData.total_paid || 0)}
                       </div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">All time total</div>
-                    </Card>
-
-                    <Card className="p-4 border border-slate-200/90 rounded-2xl bg-white shadow-2xs">
-                      <div className="text-xs text-slate-500 font-medium">Cash Paid</div>
-                      <div className="text-xl font-bold text-slate-900 tabular-nums mt-1">
-                        {formatINR(reportData.total_cash_paid || 0)}
+                      <div className="text-[10px] text-slate-400 mt-0.5">
+                        Cash {formatINR(reportData.total_cash_paid || 0)} · Bank {formatINR(reportData.total_bank_paid || 0)}
                       </div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">Physical cash out</div>
                     </Card>
 
                     <Card className="p-4 border border-slate-200/90 rounded-2xl bg-white shadow-2xs">
-                      <div className="text-xs text-slate-500 font-medium">Bank / Online Paid</div>
+                      <div className="text-xs text-slate-500 font-medium">Outstanding Payable</div>
+                      <div className={`text-xl font-bold tabular-nums mt-1 ${Number(reportData.total_outstanding || 0) > 0 ? 'text-danger' : 'text-emerald-600'}`}>
+                        {formatINR(reportData.total_outstanding || 0)}
+                      </div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">Unpaid vendor bills</div>
+                    </Card>
+
+                    <Card className="p-4 border border-slate-200/90 rounded-2xl bg-white shadow-2xs">
+                      <div className="text-xs text-slate-500 font-medium">Unused Advance</div>
                       <div className="text-xl font-bold text-accent tabular-nums mt-1">
-                        {formatINR(reportData.total_bank_paid || 0)}
+                        {formatINR(reportData.total_advance || 0)}
                       </div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">UPI, NetBanking, Cards</div>
-                    </Card>
-
-                    <Card className="p-4 border border-slate-200/90 rounded-2xl bg-white shadow-2xs">
-                      <div className="text-xs text-slate-500 font-medium">Active Vendors</div>
-                      <div className="text-xl font-bold text-slate-900 tabular-nums mt-1">
-                        {reportData.vendor_count || 0}
-                      </div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">Registered suppliers</div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">Available to adjust</div>
                     </Card>
                   </div>
 
@@ -1164,17 +1166,19 @@ export const ReportsPage: React.FC = () => {
                               <div className="text-[12.5px] text-slate-500">{row.vendor_mobile || 'No mobile'} &middot; {row.payment_count} txns</div>
                             </div>
                             <div className="text-right shrink-0">
-                              <div className="text-[16px] font-bold text-danger tabular-nums">
-                                {formatINR(row.total_paid)}
+                              <div className={`text-[16px] font-bold tabular-nums ${Number(row.outstanding_balance || 0) > 0 ? 'text-danger' : 'text-slate-900'}`}>
+                                {Number(row.outstanding_balance || 0) > 0 ? formatINR(row.outstanding_balance) : formatINR(row.total_paid)}
                               </div>
-                              <span className="text-[11px] text-slate-400 font-medium">Total paid</span>
+                              <span className="text-[11px] text-slate-400 font-medium">
+                                {Number(row.outstanding_balance || 0) > 0 ? 'Payable due' : 'Total paid'}
+                              </span>
                             </div>
                           </div>
 
                           <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-600">
-                            <span>Cash: <strong className="font-semibold tabular-nums">{formatINR(row.cash_paid)}</strong></span>
-                            <span>Bank: <strong className="font-semibold text-accent tabular-nums">{formatINR(row.bank_paid)}</strong></span>
-                            <span>Last: <span className="text-slate-500">{row.last_payment_date ? formatDate(row.last_payment_date) : '—'}</span></span>
+                            <span>Billed: <strong className="font-semibold tabular-nums">{formatINR(row.total_billed || 0)}</strong></span>
+                            <span>Paid: <strong className="font-semibold tabular-nums">{formatINR(row.total_paid)}</strong></span>
+                            <span>Adv: <strong className="font-semibold text-accent tabular-nums">{formatINR(row.advance_balance || 0)}</strong></span>
                           </div>
 
                           <button
@@ -1195,11 +1199,11 @@ export const ReportsPage: React.FC = () => {
                       <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-100 text-[10px] tracking-wider font-semibold">
                         <tr>
                           <th className="px-3.5 py-2.5">Vendor</th>
-                          <th className="px-3.5 py-2.5">Mobile</th>
-                          <th className="px-3.5 py-2.5 text-right">Cash Paid</th>
-                          <th className="px-3.5 py-2.5 text-right">Bank Paid</th>
-                          <th className="px-3.5 py-2.5 text-right">Total Paid</th>
-                          <th className="px-3.5 py-2.5 text-center">Txns</th>
+                          <th className="px-3.5 py-2.5">Mobile / City</th>
+                          <th className="px-3.5 py-2.5 text-right">Billed</th>
+                          <th className="px-3.5 py-2.5 text-right">Paid Out</th>
+                          <th className="px-3.5 py-2.5 text-right">Payable Due</th>
+                          <th className="px-3.5 py-2.5 text-right">Advance</th>
                           <th className="px-3.5 py-2.5 text-center">Last Payment</th>
                           <th className="px-3.5 py-2.5 text-center print:hidden">Action</th>
                         </tr>
@@ -1217,20 +1221,20 @@ export const ReportsPage: React.FC = () => {
                               <td className="px-3.5 py-2.5 font-semibold text-slate-900">
                                 {row.vendor_name}
                               </td>
-                              <td className="px-3.5 py-2.5 text-slate-500 tabular-nums whitespace-nowrap">
-                                {row.vendor_mobile || '—'}
+                              <td className="px-3.5 py-2.5 text-slate-500 whitespace-nowrap">
+                                {[row.vendor_mobile, row.vendor_city].filter(Boolean).join(' · ') || '—'}
                               </td>
                               <td className="px-3.5 py-2.5 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
-                                {formatINR(row.cash_paid)}
+                                {formatINR(row.total_billed || 0)}
                               </td>
-                              <td className="px-3.5 py-2.5 text-right font-medium text-accent tabular-nums whitespace-nowrap">
-                                {formatINR(row.bank_paid)}
-                              </td>
-                              <td className="px-3.5 py-2.5 text-right font-semibold text-danger tabular-nums whitespace-nowrap">
+                              <td className="px-3.5 py-2.5 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
                                 {formatINR(row.total_paid)}
                               </td>
-                              <td className="px-3.5 py-2.5 text-center font-medium text-slate-900 tabular-nums whitespace-nowrap">
-                                {row.payment_count}
+                              <td className={`px-3.5 py-2.5 text-right font-semibold tabular-nums whitespace-nowrap ${Number(row.outstanding_balance || 0) > 0 ? 'text-danger' : 'text-emerald-600'}`}>
+                                {formatINR(row.outstanding_balance || 0)}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right font-medium text-accent tabular-nums whitespace-nowrap">
+                                {formatINR(row.advance_balance || 0)}
                               </td>
                               <td className="px-3.5 py-2.5 text-center text-slate-500 whitespace-nowrap">
                                 {row.last_payment_date ? formatDate(row.last_payment_date) : '—'}
@@ -1579,7 +1583,7 @@ export const ReportsPage: React.FC = () => {
                         <td className="px-3.5 py-2.5 font-semibold text-slate-900">{row.vendor_name}</td>
                         <td className="px-3.5 py-2.5 text-slate-700">{row.description}</td>
                         <td className="px-3.5 py-2.5 text-slate-500 whitespace-nowrap">
-                          {row.invoice_number ? `#${row.invoice_number}` : '—'}
+                          {row.allocated_bills || (row.invoice_number ? `#${row.invoice_number}` : '—')}
                         </td>
                         <td className="px-3.5 py-2.5 text-slate-600 font-medium">{row.mode}</td>
                         <td className="px-3.5 py-2.5 text-right font-bold text-danger tabular-nums whitespace-nowrap">

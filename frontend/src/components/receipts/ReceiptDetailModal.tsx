@@ -51,27 +51,27 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [pdfRevision, setPdfRevision] = useState(0);
   const pdfDocRef = useRef<HTMLDivElement>(null);
-  const pdfBlobCacheRef = useRef<Blob | null>(null);
-  const pdfPromiseRef = useRef<Promise<Blob> | null>(null);
+  const pdfBlobCacheRef = useRef<{ key: string; blob: Blob } | null>(null);
+  const pdfPromiseRef = useRef<{ key: string; promise: Promise<Blob> } | null>(null);
+
+  const pdfCacheKey = data?.receipt?.id
+    ? `${data.receipt.id}:${data.receipt.updated_at || ''}:${data.customer?.mobile || ''}:${format}:${pdfRevision}`
+    : '';
 
   useEffect(() => {
     setLocalCustomerMobile(data?.customer?.mobile || '');
-    pdfBlobCacheRef.current = null;
-    pdfPromiseRef.current = null;
-    setA5PdfBlob(null);
   }, [data?.receipt?.id, data?.customer?.mobile]);
-
-  useEffect(() => {
-    pdfBlobCacheRef.current = null;
-    pdfPromiseRef.current = null;
-    setA5PdfBlob(null);
-  }, [format]);
 
   const buildA5VectorBlob = async (): Promise<Blob> => {
     if (!data) throw new Error('Receipt preview not ready');
-    if (pdfBlobCacheRef.current) return pdfBlobCacheRef.current;
-    if (pdfPromiseRef.current) return pdfPromiseRef.current;
+    if (pdfBlobCacheRef.current?.key === pdfCacheKey) {
+      return pdfBlobCacheRef.current.blob;
+    }
+    if (pdfPromiseRef.current?.key === pdfCacheKey) {
+      return pdfPromiseRef.current.promise;
+    }
 
+    const key = pdfCacheKey;
     const promise = (async () => {
       const [{ ReceiptPdf }, simplifyLogo] = await Promise.all([
         import('../documents/pdf/templates/ReceiptPdf'),
@@ -88,21 +88,29 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
           simplifyLogo={simplifyLogo}
         />
       );
-      pdfBlobCacheRef.current = blob;
+      pdfBlobCacheRef.current = { key, blob };
       return blob;
     })();
 
-    pdfPromiseRef.current = promise;
+    pdfPromiseRef.current = { key, promise };
     try {
       return await promise;
     } catch (err) {
-      pdfPromiseRef.current = null;
+      if (pdfPromiseRef.current?.key === key) {
+        pdfPromiseRef.current = null;
+      }
       throw err;
     }
   };
 
   useEffect(() => {
     if (!open || !data || format !== 'a5' || PDF_ENGINE !== 'react-pdf') {
+      return;
+    }
+    if (pdfBlobCacheRef.current?.key === pdfCacheKey) {
+      setA5PdfBlob(pdfBlobCacheRef.current.blob);
+      setPdfLoading(false);
+      setPdfError(null);
       return;
     }
     let cancelled = false;
@@ -121,7 +129,7 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [open, data?.receipt?.id, format, pdfRevision]);
+  }, [open, pdfCacheKey, format]);
 
   useEffect(() => {
     if (!open || !receiptId) {
@@ -178,10 +186,10 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
     if (PDF_ENGINE === 'react-pdf') {
       return await buildA5VectorBlob();
     }
-    if (pdfBlobCacheRef.current) return pdfBlobCacheRef.current;
+    if (pdfBlobCacheRef.current?.key === 'legacy') return pdfBlobCacheRef.current.blob;
     if (!pdfDocRef.current || !data) throw new Error('Receipt preview not ready');
     const blob = await generateDocumentPdfBlob(pdfDocRef.current, `Receipt-${data.receipt.number}.pdf`);
-    pdfBlobCacheRef.current = blob;
+    pdfBlobCacheRef.current = { key: 'legacy', blob };
     return blob;
   };
 
@@ -450,7 +458,7 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
         </div>
 
         {/* Document Preview Container */}
-        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto bg-[#F6F7F9] p-3 sm:p-4 rounded-xl border-0 shadow-[0_2px_8px_rgba(0,0,0,0.03),inset_0_1px_3px_rgba(0,0,0,0.02)]">
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto [scrollbar-gutter:stable] bg-[#F6F7F9] p-3 sm:p-4 rounded-xl border-0 shadow-[0_2px_8px_rgba(0,0,0,0.03),inset_0_1px_3px_rgba(0,0,0,0.02)]">
           {loading ? (
             <div className="py-20 text-center text-xs text-slate-500 font-medium">
               Loading receipt document...

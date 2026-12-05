@@ -211,25 +211,26 @@ export async function buildReportWorkbook({
       });
     } else {
       kpiMetrics = [
-        { label: 'Total Paid to Vendors', value: num(reportData.total_paid), isCurrency: true },
-        { label: 'Cash Paid', value: num(reportData.total_cash_paid), isCurrency: true },
-        { label: 'Bank / Online Paid', value: num(reportData.total_bank_paid), isCurrency: true },
-        { label: 'Active Suppliers Count', value: num(reportData.vendor_count || reportData.rows?.length) },
+        { label: 'Total Billed', value: num(reportData.total_billed), isCurrency: true },
+        { label: 'Total Paid Out', value: num(reportData.total_paid), isCurrency: true },
+        { label: 'Total Payable Due', value: num(reportData.total_outstanding), isCurrency: true },
+        { label: 'Unused Vendor Advance', value: num(reportData.total_advance), isCurrency: true },
       ];
 
-      tableHeaders = ['Vendor Name', 'Mobile', 'Cash Paid', 'Bank Paid', 'Total Paid', 'Txns Count', 'Last Payment Date'];
-      numAlignments = ['left', 'center', 'right', 'right', 'right', 'center', 'center'];
-      isCurrencyCol = [false, false, true, true, true, false, false];
-      isNumericCol = [false, false, true, true, true, true, false];
+      tableHeaders = ['Vendor Name', 'Mobile', 'City', 'Total Billed', 'Total Paid', 'Payable Due', 'Advance', 'Last Payment Date'];
+      numAlignments = ['left', 'center', 'left', 'right', 'right', 'right', 'right', 'center'];
+      isCurrencyCol = [false, false, false, true, true, true, true, false];
+      isNumericCol = [false, false, false, true, true, true, true, false];
 
       (reportData.rows || []).forEach((r: any) => {
         tableRows.push([
           r.vendor_name,
           r.vendor_mobile || '—',
-          num(r.cash_paid),
-          num(r.bank_paid),
+          r.vendor_city || '—',
+          num(r.total_billed),
           num(r.total_paid),
-          num(r.payment_count),
+          num(r.outstanding_balance),
+          num(r.advance_balance),
           r.last_payment_date ? formatDate(r.last_payment_date) : '—',
         ]);
       });
@@ -333,7 +334,7 @@ export async function buildReportWorkbook({
         formatDate(r.payment_date),
         r.vendor_name,
         r.description || '—',
-        r.invoice_number ? `#${r.invoice_number}` : '—',
+        r.allocated_bills || (r.invoice_number ? `#${r.invoice_number}` : '—'),
         r.mode || 'CASH',
         num(r.amount),
         r.notes || '—',

@@ -54,6 +54,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onOpenChan
     customers: any[];
     invoices: any[];
     receipts: any[];
+    vendors?: any[];
+    vendor_bills?: any[];
   } | null>(null);
   const [loading, setLoading] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -142,6 +144,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onOpenChan
       // Owner only commands
       ...(!isStaff
         ? [
+            {
+              id: 'nav-vendors',
+              label: 'Open Vendors & Payables',
+              sublabel: 'Vendor profiles, bills payable, advances & statements',
+              category: 'Navigation' as const,
+              icon: <User className="w-4 h-4 text-[#0F766E]" />,
+              action: () => {
+                onOpenChange(false);
+                navigate('/vendors');
+              },
+            },
             {
               id: 'nav-money',
               label: 'Open Money (Receipts & Dues)',
@@ -371,6 +384,38 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onOpenChan
             action: () => {
               onOpenChange(false);
               navigate('/money');
+            },
+          });
+        });
+      }
+
+      if (!isStaff && results.vendors) {
+        results.vendors.forEach((v) => {
+          items.push({
+            id: `vendor-${v.id}`,
+            label: `Vendor: ${v.name}`,
+            sublabel: [v.mobile, v.city].filter(Boolean).join(' • ') || 'Vendor Profile',
+            category: 'Vendors Found',
+            icon: <User className="w-4 h-4 text-[#0F766E]" />,
+            action: () => {
+              onOpenChange(false);
+              navigate('/vendors');
+            },
+          });
+        });
+      }
+
+      if (!isStaff && results.vendor_bills) {
+        results.vendor_bills.forEach((vb) => {
+          items.push({
+            id: `vbill-${vb.id}`,
+            label: `${vb.number} — ${vb.vendor_name} (${formatINR(vb.amount)})`,
+            sublabel: `${formatDate(vb.bill_date)}${Number(vb.balance) > 0 ? ` • Due ${formatINR(vb.balance)}` : ' • Paid'}`,
+            category: 'Vendor Bills Found',
+            icon: <FileText className="w-4 h-4 text-amber-600" />,
+            action: () => {
+              onOpenChange(false);
+              navigate('/money?tab=payments');
             },
           });
         });

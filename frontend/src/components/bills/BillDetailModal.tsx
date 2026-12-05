@@ -73,27 +73,27 @@ export const BillDetailModal: React.FC<BillDetailModalProps> = ({
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [pdfRevision, setPdfRevision] = useState(0);
-  const pdfBlobCacheRef = useRef<Blob | null>(null);
-  const pdfPromiseRef = useRef<Promise<Blob> | null>(null);
+  const pdfBlobCacheRef = useRef<{ key: string; blob: Blob } | null>(null);
+  const pdfPromiseRef = useRef<{ key: string; promise: Promise<Blob> } | null>(null);
+
+  const pdfCacheKey = invoice
+    ? `${invoice.id}:${invoice.updated_at || ''}:${invoice.paid_amount}:${invoice.status}:${invoice.party_mobile || ''}:${printFormat}:${pdfRevision}`
+    : '';
 
   useEffect(() => {
     setLocalPartyMobile(invoice?.party_mobile || '');
-    pdfBlobCacheRef.current = null;
-    pdfPromiseRef.current = null;
-    setA5PdfBlob(null);
-  }, [invoice?.id, invoice?.party_mobile, invoice?.updated_at, invoice?.paid_amount]);
-
-  useEffect(() => {
-    pdfBlobCacheRef.current = null;
-    pdfPromiseRef.current = null;
-    setA5PdfBlob(null);
-  }, [printFormat]);
+  }, [invoice?.id, invoice?.party_mobile]);
 
   const buildA5VectorBlob = async (): Promise<Blob> => {
     if (!invoice) throw new Error('No invoice selected');
-    if (pdfBlobCacheRef.current) return pdfBlobCacheRef.current;
-    if (pdfPromiseRef.current) return pdfPromiseRef.current;
+    if (pdfBlobCacheRef.current?.key === pdfCacheKey) {
+      return pdfBlobCacheRef.current.blob;
+    }
+    if (pdfPromiseRef.current?.key === pdfCacheKey) {
+      return pdfPromiseRef.current.promise;
+    }
 
+    const key = pdfCacheKey;
     const promise = (async () => {
       const [{ InvoicePdf }, simplifyLogo] = await Promise.all([
         import('../documents/pdf/templates/InvoicePdf'),
@@ -102,21 +102,29 @@ export const BillDetailModal: React.FC<BillDetailModalProps> = ({
       const blob = await renderPdf(
         <InvoicePdf invoice={invoice} business={business} simplifyLogo={simplifyLogo} />
       );
-      pdfBlobCacheRef.current = blob;
+      pdfBlobCacheRef.current = { key, blob };
       return blob;
     })();
 
-    pdfPromiseRef.current = promise;
+    pdfPromiseRef.current = { key, promise };
     try {
       return await promise;
     } catch (err) {
-      pdfPromiseRef.current = null;
+      if (pdfPromiseRef.current?.key === key) {
+        pdfPromiseRef.current = null;
+      }
       throw err;
     }
   };
 
   useEffect(() => {
     if (!open || !invoice || printFormat !== 'a5' || PDF_ENGINE !== 'react-pdf') {
+      return;
+    }
+    if (pdfBlobCacheRef.current?.key === pdfCacheKey) {
+      setA5PdfBlob(pdfBlobCacheRef.current.blob);
+      setPdfLoading(false);
+      setPdfError(null);
       return;
     }
     let cancelled = false;
@@ -135,7 +143,7 @@ export const BillDetailModal: React.FC<BillDetailModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [open, invoice?.id, invoice?.updated_at, invoice?.paid_amount, printFormat, pdfRevision]);
+  }, [open, pdfCacheKey, printFormat]);
 
   useEffect(() => {
     if (open && invoice?.customer_id && invoice.total > invoice.paid_amount) {
@@ -174,10 +182,10 @@ export const BillDetailModal: React.FC<BillDetailModalProps> = ({
     if (PDF_ENGINE === 'react-pdf') {
       return await buildA5VectorBlob();
     }
-    if (pdfBlobCacheRef.current) return pdfBlobCacheRef.current;
+    if (pdfBlobCacheRef.current?.key === 'legacy') return pdfBlobCacheRef.current.blob;
     if (!docRef.current) throw new Error('Document preview not ready');
     const blob = await generateDocumentPdfBlob(docRef.current, `bill-${invoice.number}.pdf`);
-    pdfBlobCacheRef.current = blob;
+    pdfBlobCacheRef.current = { key: 'legacy', blob };
     return blob;
   };
 
@@ -481,7 +489,7 @@ export const BillDetailModal: React.FC<BillDetailModalProps> = ({
           </div>
 
           {/* Centered Document Preview Container - matches ReceiptDetailModal layout */}
-          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto bg-[#F6F7F9] p-3 sm:p-4 rounded-xl border-0 shadow-[0_2px_8px_rgba(0,0,0,0.03),inset_0_1px_3px_rgba(0,0,0,0.02)] space-y-3">
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto [scrollbar-gutter:stable] bg-[#F6F7F9] p-3 sm:p-4 rounded-xl border-0 shadow-[0_2px_8px_rgba(0,0,0,0.03),inset_0_1px_3px_rgba(0,0,0,0.02)] space-y-3">
             {invoice.status === 'CANCELLED' && (
               <div className="p-3.5 rounded-2xl bg-rose-100/70 text-rose-800 text-xs flex items-start gap-3 shadow-xs border-0">
                 <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />

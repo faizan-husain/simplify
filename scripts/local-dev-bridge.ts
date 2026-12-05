@@ -810,7 +810,15 @@ const server = http.createServer(async (req, res) => {
           `;
         } else if (selectParam.includes('vendors(')) {
           querySql = `
-            SELECT p.*, (SELECT json_build_object('id', v.id, 'name', v.name, 'mobile', v.mobile) FROM public.vendors v WHERE v.id = p.vendor_id) as vendors
+            SELECT p.*, (SELECT json_build_object(
+              'id', v.id,
+              'name', v.name,
+              'type', v.type,
+              'mobile', v.mobile,
+              'whatsapp', v.whatsapp,
+              'city', v.city,
+              'address', v.address
+            ) FROM public.vendors v WHERE v.id = p.vendor_id) as vendors
             FROM public.${table} p
             ${whereClause} ${orderClause} ${limitClause}
           `;

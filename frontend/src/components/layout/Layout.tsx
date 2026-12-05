@@ -51,6 +51,7 @@ export const Layout: React.FC = () => {
     if (pathname === '/bills/new') return 'New Bill';
     if (pathname.includes('/bills/') && pathname.includes('/edit')) return 'Edit Bill';
     if (pathname.startsWith('/customers')) return 'Customers';
+    if (pathname.startsWith('/vendors')) return 'Vendors';
     if (pathname.startsWith('/services')) return 'Services';
     if (pathname.startsWith('/reports')) return 'Reports';
     if (pathname.startsWith('/staff')) return 'Staff & Commission';
@@ -162,7 +163,7 @@ export const Layout: React.FC = () => {
 
   // Route access guard for staff
   if (isStaff) {
-    const forbiddenPaths = ['/money', '/reports', '/settings', '/recently-deleted'];
+    const forbiddenPaths = ['/money', '/reports', '/settings', '/recently-deleted', '/vendors'];
     if (forbiddenPaths.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/`))) {
       return <Navigate to="/" replace />;
     }

@@ -8,6 +8,10 @@ export type Json =
 
 export type BusinessRole = 'OWNER' | 'STAFF';
 export type CustomerType = 'REGULAR' | 'WALK_IN';
+export type VendorType = 'REGULAR' | 'WALK_IN';
+export type PaymentKind = 'DIRECT_PAYMENT' | 'BILL_PAYMENT' | 'ADVANCE';
+export type VendorBillStatus = 'ACTIVE' | 'CANCELLED';
+export type VendorBillDerivedStatus = 'UNPAID' | 'PARTIAL' | 'PAID' | 'OVERDUE' | 'CANCELLED';
 export type DiscountType = 'NONE' | 'FLAT' | 'PERCENT';
 export type InvoiceStatus = 'ACTIVE' | 'CANCELLED';
 export type PaymentMode = 'CASH' | 'UPI' | 'CARD' | 'BANK' | 'CHEQUE';
@@ -239,8 +243,15 @@ export interface Database {
         Row: {
           id: string;
           business_id: string;
+          type: VendorType;
           name: string;
           mobile: string | null;
+          whatsapp: string | null;
+          email: string | null;
+          address: string | null;
+          city: string | null;
+          notes: string | null;
+          possible_duplicate: boolean;
           created_at: string;
           created_by: string | null;
           updated_at: string;
@@ -250,6 +261,54 @@ export interface Database {
         };
         Insert: Partial<Database['public']['Tables']['vendors']['Row']>;
         Update: Partial<Database['public']['Tables']['vendors']['Row']>;
+      };
+      vendor_bills: {
+        Row: {
+          id: string;
+          business_id: string;
+          vendor_id: string;
+          number: string;
+          vendor_invoice_no: string | null;
+          fy_label: string;
+          bill_date: string;
+          due_date: string | null;
+          invoice_id: string | null;
+          description: string;
+          amount: number;
+          paid_amount: number;
+          status: VendorBillStatus;
+          cancel_reason: string | null;
+          notes: string | null;
+          idempotency_key: string | null;
+          created_at: string;
+          created_by: string | null;
+          updated_at: string;
+          updated_by: string | null;
+          deleted_at: string | null;
+          deleted_by: string | null;
+        };
+        Insert: Partial<Database['public']['Tables']['vendor_bills']['Row']>;
+        Update: Partial<Database['public']['Tables']['vendor_bills']['Row']>;
+      };
+      vendor_payment_allocations: {
+        Row: {
+          id: string;
+          business_id: string;
+          vendor_id: string;
+          vendor_bill_id: string;
+          payment_id: string;
+          allocation_type: 'PAYMENT' | 'ADVANCE';
+          applied_date: string;
+          amount: number;
+          created_at: string;
+          created_by: string | null;
+          updated_at: string;
+          updated_by: string | null;
+          deleted_at: string | null;
+          deleted_by: string | null;
+        };
+        Insert: Partial<Database['public']['Tables']['vendor_payment_allocations']['Row']>;
+        Update: Partial<Database['public']['Tables']['vendor_payment_allocations']['Row']>;
       };
       payments: {
         Row: {
@@ -263,6 +322,11 @@ export interface Database {
           amount: number;
           mode: PaymentMode;
           notes: string | null;
+          number: string | null;
+          payment_kind: PaymentKind;
+          reference: string | null;
+          unallocated_amount: number;
+          idempotency_key: string | null;
           created_at: string;
           created_by: string | null;
           updated_at: string;
@@ -695,6 +759,46 @@ export interface Database {
       };
       cash_ledger: {
         Args: { p_from_date?: string | null; p_to_date?: string | null };
+        Returns: Json;
+      };
+      check_vendor_mobile: {
+        Args: { mobile: string; exclude_vendor_id?: string | null };
+        Returns: Json;
+      };
+      create_vendor_bill: {
+        Args: { payload: Json };
+        Returns: Json;
+      };
+      update_vendor_bill: {
+        Args: { payload: Json };
+        Returns: Json;
+      };
+      cancel_vendor_bill: {
+        Args: { id: string; reason: string };
+        Returns: Json;
+      };
+      record_vendor_payment: {
+        Args: { payload: Json };
+        Returns: Json;
+      };
+      apply_vendor_advance: {
+        Args: { payload: Json };
+        Returns: Json;
+      };
+      delete_vendor_payment: {
+        Args: { id: string };
+        Returns: Json;
+      };
+      vendor_outstanding_summary: {
+        Args: Record<string, never>;
+        Returns: Json;
+      };
+      vendor_ledger: {
+        Args: { p_vendor_id: string; p_from_date?: string | null; p_to_date?: string | null };
+        Returns: Json;
+      };
+      party_ledger_report: {
+        Args: { p_party_type: string; p_from_date?: string | null; p_to_date?: string | null; p_search?: string | null };
         Returns: Json;
       };
     };

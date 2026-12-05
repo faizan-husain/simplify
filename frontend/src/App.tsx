@@ -1,4 +1,4 @@
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastProvider } from './components/ui/Toast';
@@ -19,6 +19,7 @@ const MorePage = lazy(() => import('./pages/MorePage').then((m) => ({ default: m
 const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
 const RegisterPage = lazy(() => import('./pages/RegisterPage').then((m) => ({ default: m.RegisterPage })));
 const CustomersPage = lazy(() => import('./pages/CustomersPage').then((m) => ({ default: m.CustomersPage })));
+const VendorsPage = lazy(() => import('./pages/VendorsPage').then((m) => ({ default: m.VendorsPage })));
 const ServicesPage = lazy(() => import('./pages/ServicesPage').then((m) => ({ default: m.ServicesPage })));
 const StaffCommissionPage = lazy(() => import('./pages/StaffCommissionPage').then((m) => ({ default: m.StaffCommissionPage })));
 const StaffDetailPage = lazy(() => import('./pages/StaffDetailPage').then((m) => ({ default: m.StaffDetailPage })));
@@ -40,6 +41,20 @@ const queryClient = new QueryClient({
 });
 
 export function App() {
+  useEffect(() => {
+    const win = window as any;
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(() => {
+        void import('./components/documents/pdf/render').then((m) => m.warmupPdfEngine());
+      });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = setTimeout(() => {
+      void import('./components/documents/pdf/render').then((m) => m.warmupPdfEngine());
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, []);
+
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
@@ -64,6 +79,7 @@ export function App() {
                       <Route path="money" element={<MoneyPage />} />
                       <Route path="more" element={<MorePage />} />
                       <Route path="customers" element={<CustomersPage />} />
+                      <Route path="vendors" element={<VendorsPage />} />
                       <Route path="services" element={<ServicesPage />} />
                       <Route path="staff" element={<StaffCommissionPage />} />
                       <Route path="earnings" element={<StaffCommissionPage />} />

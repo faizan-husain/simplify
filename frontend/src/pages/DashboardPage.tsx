@@ -401,7 +401,7 @@ export const DashboardPage: React.FC = () => {
           label = 'vs last year';
         }
 
-        const [receiptsRes, paymentsRes, expensesRes] = await Promise.all([
+        const [receiptsRes, billsRes, directPaymentsRes, expensesRes] = await Promise.all([
           supabase
             .from('receipts')
             .select('amount')
@@ -409,8 +409,16 @@ export const DashboardPage: React.FC = () => {
             .lte('receipt_date', endStr)
             .is('deleted_at', null),
           supabase
+            .from('vendor_bills')
+            .select('amount')
+            .eq('status', 'ACTIVE')
+            .gte('bill_date', startStr)
+            .lte('bill_date', endStr)
+            .is('deleted_at', null),
+          supabase
             .from('payments')
             .select('amount')
+            .eq('payment_kind', 'DIRECT_PAYMENT')
             .gte('payment_date', startStr)
             .lte('payment_date', endStr)
             .is('deleted_at', null),
@@ -423,9 +431,10 @@ export const DashboardPage: React.FC = () => {
         ]);
 
         const pIncome = (receiptsRes.data || []).reduce((acc: number, r: any) => acc + Number(r.amount || 0), 0);
-        const pPayments = (paymentsRes.data || []).reduce((acc: number, p: any) => acc + Number(p.amount || 0), 0);
+        const pBills = (billsRes.data || []).reduce((acc: number, b: any) => acc + Number(b.amount || 0), 0);
+        const pDirect = (directPaymentsRes.data || []).reduce((acc: number, p: any) => acc + Number(p.amount || 0), 0);
         const pExpenses = (expensesRes.data || []).reduce((acc: number, e: any) => acc + Number(e.amount || 0), 0);
-        const pOutgoing = pPayments + pExpenses;
+        const pOutgoing = pBills + pDirect + pExpenses;
         const pProfit = pIncome - pOutgoing;
 
         setPrevStats({
@@ -1478,7 +1487,7 @@ export const DashboardPage: React.FC = () => {
           label="Outstanding"
           value={formatINR(totalOutstanding)}
           onClick={() => navigate('/money?tab=dues')}
-          secondaryLine={`Loan outstanding ${formatINR(loanOutstanding)} · kept separate`}
+          secondaryLine={`Loan outstanding ${formatINR(loanOutstanding)}${Number((activeData as any)?.vendor_payable || 0) > 0 ? ` · Payable ${formatINR((activeData as any).vendor_payable)}` : ''}`}
           icon={
             <div className="w-7 h-7 rounded-full bg-white text-[#D97706] shadow-2xs flex items-center justify-center shrink-0">
               <FileText className="w-4 h-4" />

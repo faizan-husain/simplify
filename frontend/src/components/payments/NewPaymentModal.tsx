@@ -9,6 +9,7 @@ import { AmountInput } from '../ui/AmountInput';
 import { useToast } from '../ui/Toast';
 import { Search, Plus, Banknote, Smartphone, Landmark, FileText, CreditCard } from 'lucide-react';
 import { Database } from '../../types/supabase';
+import { VendorFormSheet, VendorRecord } from '../vendors/VendorFormSheet';
 
 type Vendor = Database['public']['Tables']['vendors']['Row'];
 
@@ -39,7 +40,6 @@ export const NewPaymentModal: React.FC<NewPaymentModalProps> = ({
 
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [vendorSearch, setVendorSearch] = useState('');
-  const [vendorMobile, setVendorMobile] = useState('');
   const [selectedVendor, setSelectedVendor] = useState<Vendor | null>(null);
   const [amount, setAmount] = useState('');
   const [mode, setMode] = useState<'CASH' | 'UPI' | 'CARD' | 'BANK' | 'CHEQUE'>('CASH');
@@ -50,7 +50,7 @@ export const NewPaymentModal: React.FC<NewPaymentModalProps> = ({
   const [reference, setReference] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
-  const [creatingVendor, setCreatingVendor] = useState(false);
+  const [isNewVendorOpen, setIsNewVendorOpen] = useState(false);
 
   // Fetch vendors and bank accounts
   useEffect(() => {
@@ -105,33 +105,6 @@ export const NewPaymentModal: React.FC<NewPaymentModalProps> = ({
     }
   }, [open, paymentToEdit]);
 
-  const handleCreateVendorInline = async () => {
-    if (!vendorSearch.trim()) return;
-    setCreatingVendor(true);
-    try {
-      const { data, error } = await supabase
-        .from('vendors')
-        .insert({
-          name: vendorSearch.trim(),
-          mobile: vendorMobile.trim() || null,
-        })
-        .select()
-        .single();
-
-      if (error) throw error;
-      const newV = data as Vendor;
-      setVendors((prev) => [...prev, newV]);
-      setSelectedVendor(newV);
-      setVendorSearch('');
-      setVendorMobile('');
-      showToast(`Vendor '${newV.name}' created`, 'success');
-    } catch (err: any) {
-      showToast(getErrorMessage(err.message), 'error');
-    } finally {
-      setCreatingVendor(false);
-    }
-  };
-
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -156,7 +129,7 @@ export const NewPaymentModal: React.FC<NewPaymentModalProps> = ({
             .from('vendors')
             .insert({
               name: vendorSearch.trim(),
-              mobile: vendorMobile.trim() || null,
+              mobile: null,
             })
             .select()
             .single();
@@ -285,26 +258,17 @@ export const NewPaymentModal: React.FC<NewPaymentModalProps> = ({
                     </button>
                   ))}
 
-                  {/* Create New Vendor Option */}
-                  <div className="p-3 bg-[#EEF0F3] rounded-xl border-0 shadow-2xs space-y-2">
-                    <div className="text-[11px] font-bold text-slate-700">
-                      Create new vendor: "{vendorSearch.trim()}"
-                    </div>
-                    <Input
-                      placeholder="Vendor mobile number (optional)..."
-                      value={vendorMobile}
-                      onChange={(e) => setVendorMobile(e.target.value)}
-                    />
+                  {/* Create New Vendor Option (Full Profile Sheet) */}
+                  <div className="p-2.5 bg-[#EEF0F3]">
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={handleCreateVendorInline}
-                      disabled={creatingVendor}
-                      className="w-full text-xs font-bold"
+                      onClick={() => setIsNewVendorOpen(true)}
+                      className="w-full text-xs font-bold bg-white"
                     >
                       <Plus className="w-3.5 h-3.5 mr-1" />
-                      Add "{vendorSearch.trim()}" as New Vendor
+                      Add "{vendorSearch.trim()}" as Full Vendor Profile
                     </Button>
                   </div>
                 </div>
@@ -425,6 +389,22 @@ export const NewPaymentModal: React.FC<NewPaymentModalProps> = ({
           </Button>
         </div>
       </form>
+
+      <VendorFormSheet
+        open={isNewVendorOpen}
+        onOpenChange={setIsNewVendorOpen}
+        onSaved={(saved: VendorRecord) => {
+          const full = saved as unknown as Vendor;
+          setVendors((prev) => [full, ...prev]);
+          setSelectedVendor(full);
+          setVendorSearch('');
+        }}
+        onUseExisting={(match) => {
+          const existing = vendors.find((v) => v.id === match.id) || (match as unknown as Vendor);
+          setSelectedVendor(existing);
+          setVendorSearch('');
+        }}
+      />
     </Dialog>
   );
 };

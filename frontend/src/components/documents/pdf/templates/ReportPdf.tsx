@@ -21,7 +21,7 @@ interface ReportSpec {
   secondaryTables?: Array<{ title: string; columns: TableColumn<any>[]; rows: any[] }>;
 }
 
-function buildReportSpec(
+export function buildReportSpec(
   reportType: string,
   data: any,
   ledgerSubTab?: 'customer' | 'vendor'
@@ -143,18 +143,37 @@ function buildReportSpec(
   if (t === 'vendor_ledger') {
     return {
       kpis: [
-        { label: 'Total Paid to Vendors', value: formatPdfINR(data?.total_paid || 0) },
-        { label: 'Cash Paid', value: formatPdfINR(data?.total_cash_paid || 0) },
-        { label: 'Bank / Online Paid', value: formatPdfINR(data?.total_bank_paid || 0) },
-        { label: 'Active Vendors', value: String(data?.vendor_count ?? rows.length) },
+        { label: 'Total Billed', value: formatPdfINR(data?.total_billed || 0) },
+        { label: 'Total Paid Out', value: formatPdfINR(data?.total_paid || 0) },
+        {
+          label: 'Payable Due',
+          value: formatPdfINR(data?.total_outstanding || 0),
+          color: Number(data?.total_outstanding || 0) > 0 ? PDF_COLORS.dangerText : PDF_COLORS.emeraldText,
+        },
+        { label: 'Unused Advance', value: formatPdfINR(data?.total_advance || 0), color: PDF_COLORS.tealAccent },
       ],
       columns: [
         { key: 'vendor_name', header: 'Vendor Name', flex: 1, bold: true, subText: (r) => r.vendor_mobile || null },
-        { key: 'cash_paid', header: 'Cash Paid', width: '16%', align: 'right', format: (r) => formatPdfINR(r.cash_paid) },
-        { key: 'bank_paid', header: 'Bank Paid', width: '16%', align: 'right', format: (r) => formatPdfINR(r.bank_paid) },
-        { key: 'total_paid', header: 'Total Paid', width: '17%', align: 'right', bold: true, format: (r) => formatPdfINR(r.total_paid) },
-        { key: 'payment_count', header: 'Txns', width: '10%', align: 'center', format: (r) => String(r.payment_count || 0) },
-        { key: 'last_payment_date', header: 'Last Paid', width: '14%', format: (r) => formatPdfDate(r.last_payment_date) },
+        { key: 'total_billed', header: 'Billed', width: '15%', align: 'right', format: (r) => formatPdfINR(r.total_billed || 0) },
+        { key: 'total_paid', header: 'Paid Out', width: '15%', align: 'right', format: (r) => formatPdfINR(r.total_paid || 0) },
+        {
+          key: 'outstanding_balance',
+          header: 'Payable Due',
+          width: '16%',
+          align: 'right',
+          bold: true,
+          color: (r) => (Number(r.outstanding_balance || 0) > 0 ? PDF_COLORS.dangerText : PDF_COLORS.inkHeading),
+          format: (r) => formatPdfINR(r.outstanding_balance || 0),
+        },
+        {
+          key: 'advance_balance',
+          header: 'Advance',
+          width: '14%',
+          align: 'right',
+          color: (r) => (Number(r.advance_balance || 0) > 0 ? PDF_COLORS.emeraldText : PDF_COLORS.inkMuted),
+          format: (r) => formatPdfINR(r.advance_balance || 0),
+        },
+        { key: 'last_payment_date', header: 'Last Paid', width: '13%', format: (r) => formatPdfDate(r.last_payment_date) },
       ],
       rows,
     };
@@ -241,7 +260,13 @@ function buildReportSpec(
         { key: 'payment_date', header: 'Date', width: '14%', format: (r) => formatPdfDate(r.payment_date) },
         { key: 'vendor_name', header: 'Vendor', width: '24%', bold: true },
         { key: 'description', header: 'Description', flex: 1 },
-        { key: 'invoice_number', header: 'Bill #', width: '12%', align: 'center', format: (r) => (r.invoice_number ? `#${r.invoice_number}` : '—') },
+        {
+          key: 'allocated_bills',
+          header: 'Bills / Ref',
+          width: '16%',
+          align: 'center',
+          format: (r) => r.allocated_bills || (r.invoice_number ? `#${r.invoice_number}` : '—'),
+        },
         { key: 'mode', header: 'Mode', width: '10%', align: 'center' },
         { key: 'amount', header: 'Amount', width: '15%', align: 'right', bold: true, format: (r) => formatPdfINR(r.amount) },
       ],

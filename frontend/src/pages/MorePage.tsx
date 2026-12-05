@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, Tag, UserCheck, Settings, Trash2, LogOut, Smartphone, Keyboard, CheckCircle2 } from 'lucide-react';
+import { Users, Building2, Tag, UserCheck, Settings, Trash2, LogOut, Smartphone, Keyboard, CheckCircle2 } from 'lucide-react';
 import { t } from '../i18n';
 import { ListRow } from '../components/ui/ListRow';
 import { useAuth } from '../context/AuthContext';
@@ -61,6 +61,14 @@ export const MorePage: React.FC = () => {
           leftContent={<Users className="w-4 h-4 text-accent" />}
           onClick={() => navigate('/customers')}
         />
+        {member?.role !== 'STAFF' && (
+          <ListRow
+            title={t('vendors.title')}
+            subtitle="Manage vendors, bills payable, advances & statements"
+            leftContent={<Building2 className="w-4 h-4 text-accent" />}
+            onClick={() => navigate('/vendors')}
+          />
+        )}
         <ListRow
           title="Services & Job Types"
           subtitle="Manage services, rates, deadline days and commission"

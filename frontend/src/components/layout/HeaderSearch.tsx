@@ -12,6 +12,8 @@ export const HeaderSearch: React.FC = () => {
     customers: any[];
     invoices: any[];
     receipts: any[];
+    vendors?: any[];
+    vendor_bills?: any[];
   } | null>(null);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
@@ -75,7 +77,9 @@ export const HeaderSearch: React.FC = () => {
     results &&
     (results.customers.length > 0 ||
       results.invoices.length > 0 ||
-      results.receipts.length > 0);
+      results.receipts.length > 0 ||
+      (results.vendors?.length || 0) > 0 ||
+      (results.vendor_bills?.length || 0) > 0);
 
   return (
     <div ref={dropdownRef} className="relative w-full max-w-md">
@@ -166,6 +170,35 @@ export const HeaderSearch: React.FC = () => {
                         </span>
                       )}
                     </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Vendors */}
+          {(results.vendors?.length || 0) > 0 && (
+            <div>
+              <div className="text-[11px] font-bold text-text-muted uppercase px-2 py-1 tracking-wider">
+                Vendors
+              </div>
+              <div className="space-y-0.5">
+                {results.vendors!.map((v) => (
+                  <div
+                    key={v.id}
+                    onClick={() => {
+                      setOpen(false);
+                      setQuery('');
+                      navigate('/vendors');
+                    }}
+                    className="flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-surface cursor-pointer text-xs"
+                  >
+                    <div className="flex items-center gap-2">
+                      <User className="w-3.5 h-3.5 text-[#0F766E]" />
+                      <span className="font-semibold text-text">{v.name}</span>
+                      {v.mobile && <span className="text-text-muted">({v.mobile})</span>}
+                    </div>
+                    <span className="text-[10px] text-text-muted uppercase">{v.city || v.type}</span>
                   </div>
                 ))}
               </div>

@@ -20,13 +20,16 @@ import { EditReceiptModal } from '../components/receipts/EditReceiptModal';
 import { CustomerLedgerModal } from '../components/customers/CustomerLedgerModal';
 import { RemindAllDrawer } from '../components/dues/RemindAllDrawer';
 import { NewPaymentModal } from '../components/payments/NewPaymentModal';
+import { NewVendorBillSheet, VendorBillRecord } from '../components/payments/NewVendorBillSheet';
+import { PayVendorSheet } from '../components/payments/PayVendorSheet';
 import { VendorDetailModal } from '../components/payments/VendorDetailModal';
+import { Dialog } from '../components/ui/Dialog';
 import { NewExpenseModal } from '../components/expenses/NewExpenseModal';
 import { NewLoanModal } from '../components/loans/NewLoanModal';
 import { RecordRepaymentModal } from '../components/loans/RecordRepaymentModal';
 import { BankLedgerTab } from '../components/banks/BankLedgerTab';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
-import { TabBar, FilterChips, SearchField, DuesCard, MoneyRow, Stat, StatGrid } from '../components/mobile';
+import { TabBar, FilterChips, SearchField, DuesCard, BillRow, MoneyRow, Stat, StatGrid } from '../components/mobile';
 import {
   Plus,
   Search,
@@ -40,6 +43,7 @@ import {
   Printer,
   FileText,
   Pencil,
+  Calendar,
 } from 'lucide-react';
 import { Database } from '../types/supabase';
 
@@ -164,6 +168,20 @@ export const MoneyPage: React.FC = () => {
 
   const [isNewPaymentOpen, setIsNewPaymentOpen] = useState(false);
   const [selectedVendorDetailId, setSelectedVendorDetailId] = useState<string | null>(null);
+  const [isNewVendorBillOpen, setIsNewVendorBillOpen] = useState(false);
+  const [editingVendorBill, setEditingVendorBill] = useState<VendorBillRecord | null>(null);
+  const [prefillBillVendorId, setPrefillBillVendorId] = useState<string | null>(null);
+  const [isPayVendorOpen, setIsPayVendorOpen] = useState(false);
+  const [payVendorPrefill, setPayVendorPrefill] = useState<{ id: string; name: string; mobile?: string | null } | null>(null);
+  const [payBillIdPrefill, setPayBillIdPrefill] = useState<string | null>(null);
+  const [payInitialMode, setPayInitialMode] = useState<'BILL_PAYMENT' | 'ADVANCE' | 'APPLY_ADVANCE'>('BILL_PAYMENT');
+  const [paymentsSubView, setPaymentsSubView] = useState<'BILLS' | 'HISTORY' | 'OUTSTANDING'>('BILLS');
+  const [billStatusFilter, setBillStatusFilter] = useState<'ALL' | 'UNPAID' | 'PARTIAL' | 'PAID' | 'OVERDUE' | 'CANCELLED'>('ALL');
+  const [vendorBills, setVendorBills] = useState<any[]>([]);
+  const [vendorOutstandingList, setVendorOutstandingList] = useState<any[]>([]);
+  const [cancelBillTarget, setCancelBillTarget] = useState<any | null>(null);
+  const [cancelBillReason, setCancelBillReason] = useState('');
+  const [cancellingBill, setCancellingBill] = useState(false);
 
   const [isNewExpenseOpen, setIsNewExpenseOpen] = useState(false);
 
@@ -254,22 +272,6 @@ export const MoneyPage: React.FC = () => {
     }
     return { total, bankUpi, cash };
   }, [receipts]);
-
-  const paymentStats = React.useMemo(() => {
-    let total = 0;
-    let bankUpi = 0;
-    let cash = 0;
-    for (const p of payments) {
-      const amt = parseFloat(String(p.amount || '0'));
-      total += amt;
-      if (['BANK', 'UPI', 'CARD', 'CHEQUE'].includes(p.mode)) {
-        bankUpi += amt;
-      } else {
-        cash += amt;
-      }
-    }
-    return { total, bankUpi, cash };
-  }, [payments]);
 
   const expenseStats = React.useMemo(() => {
     let total = 0;
@@ -423,29 +425,75 @@ export const MoneyPage: React.FC = () => {
     });
   }, [receipts, modeFilter, receiptsSearch]);
 
-  // Fetch payments
+  // Fetch payments, vendor bills & vendor outstanding summary
   const fetchPayments = async () => {
     setLoadingPayments(true);
     try {
-      let query = supabase
+      const payQuery = supabase
         .from('payments')
-        .select('*, vendors(id, name, mobile)')
+        .select('*, vendors(id, name, mobile, city)')
         .is('deleted_at', null)
         .order('payment_date', { ascending: false })
         .order('created_at', { ascending: false })
-        .limit(50);
+        .limit(100);
 
-      if (paymentsSearch.trim()) {
-        query = query.ilike('description', `%${paymentsSearch.trim()}%`);
-      }
+      const [
+        { data: payData, error: payErr },
+        { data: billData, error: billErr },
+        { data: outData, error: outErr },
+      ] = await Promise.all([
+        payQuery,
+        supabase
+          .from('vendor_bills')
+          .select('*, vendors(id, name, mobile, city)')
+          .is('deleted_at', null)
+          .order('bill_date', { ascending: false })
+          .order('created_at', { ascending: false })
+          .limit(100),
+        supabase.rpc('vendor_outstanding_summary'),
+      ]);
 
-      const { data, error } = await query;
-      if (error) throw error;
-      setPayments((data as any) || []);
+      if (payErr) throw payErr;
+      if (billErr) throw billErr;
+      if (outErr) throw outErr;
+
+      setPayments((payData as any) || []);
+      setVendorBills((billData as any) || []);
+      setVendorOutstandingList(Array.isArray(outData) ? (outData as any[]) : []);
     } catch (err: any) {
       showToast(getErrorMessage(err.message), 'error');
     } finally {
       setLoadingPayments(false);
+    }
+  };
+
+  const handleConfirmCancelVendorBill = async () => {
+    if (!cancelBillTarget) return;
+    if (!cancelBillReason.trim()) {
+      showToast('Cancellation reason is required.', 'error');
+      return;
+    }
+    setCancellingBill(true);
+    try {
+      const { data, error } = await supabase.rpc('cancel_vendor_bill', {
+        id: cancelBillTarget.id,
+        reason: cancelBillReason.trim(),
+      });
+      if (error) throw error;
+      const released = Number((data as any)?.released_advance_amount || 0);
+      showToast(
+        released > 0
+          ? `Bill cancelled. ${formatINR(released)} moved to Vendor Advance.`
+          : 'Vendor bill cancelled.',
+        'success'
+      );
+      setCancelBillTarget(null);
+      setCancelBillReason('');
+      fetchPayments();
+    } catch (err: any) {
+      showToast(getErrorMessage(err.message || err.code), 'error');
+    } finally {
+      setCancellingBill(false);
     }
   };
 
@@ -675,14 +723,33 @@ export const MoneyPage: React.FC = () => {
               </button>
             </>
           ) : activeTab === 'payments' ? (
-            <button
-              type="button"
-              onClick={() => setIsNewPaymentOpen(true)}
-              className="h-9 px-4 rounded-xl border-0 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>New Vendor Payment</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingVendorBill(null);
+                  setPrefillBillVendorId(null);
+                  setIsNewVendorBillOpen(true);
+                }}
+                className="h-9 px-3.5 rounded-xl border-0 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold shadow-[0_2px_8px_rgba(0,0,0,0.04)] flex items-center gap-1.5 transition-all cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 text-[#0F766E]" />
+                <span>New Vendor Bill</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPayVendorPrefill(null);
+                  setPayBillIdPrefill(null);
+                  setPayInitialMode('BILL_PAYMENT');
+                  setIsPayVendorOpen(true);
+                }}
+                className="h-9 px-4 rounded-xl border-0 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
+              >
+                <ArrowUpRight className="w-3.5 h-3.5" />
+                <span>Pay Vendor</span>
+              </button>
+            </>
           ) : activeTab === 'expenses' ? (
             <button
               type="button"
@@ -1322,147 +1389,484 @@ export const MoneyPage: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 3: VENDOR PAYMENTS */}
-      {activeTab === 'payments' && (
+      {/* TAB 3: VENDOR BILLS, OUTSTANDING & PAYMENTS (OUT) */}
+      {activeTab === 'payments' && (() => {
+        const todayIso = new Date().toISOString().split('T')[0];
+        const totalPayable = vendorOutstandingList.reduce((s, v) => s + Number(v.outstanding_balance || 0), 0);
+        const totalPaidOut = vendorOutstandingList.reduce((s, v) => s + Number(v.total_paid || 0), 0);
+        const totalAdvance = vendorOutstandingList.reduce((s, v) => s + Number(v.advance_balance || 0), 0);
+        const getDerivedBillStatus = (b: any) => {
+          if (b.status === 'CANCELLED') return 'CANCELLED';
+          if (Number(b.paid_amount) >= Number(b.amount)) return 'PAID';
+          if (b.due_date && b.due_date < todayIso) return 'OVERDUE';
+          if (Number(b.paid_amount) > 0) return 'PARTIAL';
+          return 'UNPAID';
+        };
+        const filteredBills = vendorBills.filter((b) => {
+          const st = getDerivedBillStatus(b);
+          if (billStatusFilter === 'UNPAID' && st !== 'UNPAID') return false;
+          if (billStatusFilter === 'PARTIAL' && st !== 'PARTIAL') return false;
+          if (billStatusFilter === 'OVERDUE' && st !== 'OVERDUE') return false;
+          if (billStatusFilter === 'PAID' && st !== 'PAID') return false;
+          if (billStatusFilter === 'CANCELLED' && st !== 'CANCELLED') return false;
+          if (paymentsSearch.trim()) {
+            const q = paymentsSearch.toLowerCase();
+            const match =
+              b.number?.toLowerCase().includes(q) ||
+              b.vendor_invoice_no?.toLowerCase().includes(q) ||
+              b.description?.toLowerCase().includes(q) ||
+              b.vendors?.name?.toLowerCase().includes(q);
+            if (!match) return false;
+          }
+          return true;
+        });
+        const vendorsWithPayableOrAdvance = vendorOutstandingList.filter(
+          (v) => Number(v.outstanding_balance || 0) > 0 || Number(v.advance_balance || 0) > 0
+        );
+        const filteredVendorsOut = vendorsWithPayableOrAdvance.filter((v) => {
+          if (!paymentsSearch.trim()) return true;
+          const q = paymentsSearch.toLowerCase();
+          return (
+            v.name?.toLowerCase().includes(q) ||
+            v.mobile?.includes(q) ||
+            v.city?.toLowerCase().includes(q)
+          );
+        });
+
+        return (
         <div className="space-y-4">
           {/* Mobile StatGrid (md:hidden) */}
           <div className="md:hidden">
             <StatGrid>
-              <Stat label="Total Payments (OUT)" value={`-${formatINR(paymentStats.total)}`} />
-              <Stat label="Bank & UPI Paid" value={`-${formatINR(paymentStats.bankUpi)}`} />
-              <Stat label="Cash Paid" value={`-${formatINR(paymentStats.cash)}`} />
-              <Stat label="Total Payments" value={String(payments.length)} />
+              <Stat label="Payable Due" value={formatINR(totalPayable)} variant={totalPayable > 0 ? 'danger' : 'default'} />
+              <Stat label="Paid Out" value={`-${formatINR(totalPaidOut)}`} />
+              <Stat label="Unused Advance" value={formatINR(totalAdvance)} />
             </StatGrid>
           </div>
 
-          {/* Desktop Summary Banner (hidden md:grid) */}
+          {/* Desktop 3-Card Summary Banner matching existing tabs */}
           <div className="hidden md:grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="bg-white border-0 rounded-2xl p-5 flex flex-col justify-between min-h-[105px] shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)] hover:shadow-[0_4px_12px_rgba(0,0,0,0.06)] transition-all">
-              <span className="text-[13px] font-medium text-[#64748B]">
-                Total Payments (OUT)
-              </span>
-              <div className="text-[26px] font-bold text-rose-600 tabular-nums mt-2 tracking-tight leading-tight">
-                -{formatINR(paymentStats.total)}
+            <div className="bg-white border-0 rounded-2xl p-5 flex flex-col justify-between min-h-[105px] shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)]">
+              <span className="text-[13px] font-medium text-[#64748B]">Payable Due</span>
+              <div className={`text-[26px] font-bold tabular-nums mt-2 tracking-tight leading-tight ${totalPayable > 0 ? 'text-rose-600' : 'text-[#0F172A]'}`}>
+                {formatINR(totalPayable)}
               </div>
             </div>
 
-            <div className="bg-white border-0 rounded-2xl p-5 flex flex-col justify-between min-h-[105px] shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)] hover:shadow-[0_4px_12px_rgba(0,0,0,0.06)] transition-all">
-              <div className="flex items-center gap-1.5 text-[13px] font-medium text-[#64748B]">
-                <Building className="w-3.5 h-3.5 text-blue-600" />
-                <span>Bank & UPI Paid</span>
-              </div>
+            <div className="bg-white border-0 rounded-2xl p-5 flex flex-col justify-between min-h-[105px] shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)]">
+              <span className="text-[13px] font-medium text-[#64748B]">Paid Out (Cash &amp; Bank)</span>
               <div className="text-[26px] font-bold text-[#0F172A] tabular-nums mt-2 tracking-tight leading-tight">
-                -{formatINR(paymentStats.bankUpi)}
+                -{formatINR(totalPaidOut)}
               </div>
             </div>
 
-            <div className="bg-white border-0 rounded-2xl p-5 flex flex-col justify-between min-h-[105px] shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)] hover:shadow-[0_4px_12px_rgba(0,0,0,0.06)] transition-all">
-              <div className="flex items-center gap-1.5 text-[13px] font-medium text-[#64748B]">
-                <Banknote className="w-3.5 h-3.5 text-slate-500" />
-                <span>Cash Paid</span>
-              </div>
-              <div className="text-[26px] font-bold text-[#0F172A] tabular-nums mt-2 tracking-tight leading-tight">
-                -{formatINR(paymentStats.cash)}
+            <div className="bg-white border-0 rounded-2xl p-5 flex flex-col justify-between min-h-[105px] shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)]">
+              <span className="text-[13px] font-medium text-[#64748B]">Unused Advance</span>
+              <div className="text-[26px] font-bold text-[#0F766E] tabular-nums mt-2 tracking-tight leading-tight">
+                {formatINR(totalAdvance)}
               </div>
             </div>
           </div>
 
-          {/* Filter & Search Bar */}
-          <div className="space-y-3 md:space-y-0 md:flex md:items-center md:justify-between md:gap-3">
-            {/* Mobile Filter Chips */}
-            <div className="md:hidden">
-              <FilterChips
-                options={[
-                  { value: 'ALL', label: `All (${payments.length})` },
-                  { value: 'BANK_UPI', label: 'Bank & UPI' },
-                  { value: 'CASH', label: 'Cash Only' },
-                ]}
-                value={modeFilter}
-                onChange={(v) => setModeFilter(v as any)}
-              />
-            </div>
-
-            {/* Desktop Mode Filter Segmented Control */}
-            <div className="hidden md:block overflow-x-auto pb-0.5">
+          {/* Sub-view Switcher & Search (no counts inside toggles) */}
+          <div className="space-y-3">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
               <SegmentedControl
-                value={modeFilter}
-                onChange={(v) => setModeFilter(v as any)}
+                value={paymentsSubView}
+                onChange={(v) => setPaymentsSubView(v as any)}
                 options={[
-                  { value: 'ALL', label: `All Payments (${payments.length})` },
-                  { value: 'BANK_UPI', label: 'Bank & UPI' },
-                  { value: 'CASH', label: 'Cash Only' },
+                  { value: 'BILLS', label: 'Vendor Bills' },
+                  { value: 'OUTSTANDING', label: 'Vendor Dues' },
+                  { value: 'HISTORY', label: 'Payments' },
                 ]}
               />
+
+              <div className="flex-1 md:max-w-xs">
+                <div className="md:hidden">
+                  <SearchField
+                    placeholder="Search vendor, bill #..."
+                    value={paymentsSearch}
+                    onChange={(val) => setPaymentsSearch(val)}
+                  />
+                </div>
+                <div className="hidden md:block relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    placeholder="Search vendor or bill..."
+                    value={paymentsSearch}
+                    onChange={(e) => setPaymentsSearch(e.target.value)}
+                    className="w-full h-11 pl-9 pr-3 text-xs bg-white border-0 rounded-xl shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)] focus:ring-2 focus:ring-[#0F766E]/20 text-slate-800 placeholder:text-slate-400 font-medium focus:outline-none"
+                  />
+                </div>
+              </div>
             </div>
 
-            {/* Mobile SearchField */}
-            <div className="md:hidden">
-              <SearchField
-                placeholder="Search payments by description..."
-                value={paymentsSearch}
-                onChange={(val) => setPaymentsSearch(val)}
-              />
-            </div>
+            {paymentsSubView === 'BILLS' && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="md:hidden">
+                  <FilterChips
+                    value={billStatusFilter}
+                    onChange={(v) => setBillStatusFilter(v as any)}
+                    options={[
+                      { value: 'ALL', label: 'All' },
+                      { value: 'UNPAID', label: 'Unpaid' },
+                      { value: 'PARTIAL', label: 'Partial' },
+                      { value: 'PAID', label: 'Paid' },
+                      { value: 'OVERDUE', label: 'Overdue' },
+                      { value: 'CANCELLED', label: 'Cancelled' },
+                    ]}
+                  />
+                </div>
+                <div className="hidden md:block overflow-x-auto pb-0.5">
+                  <SegmentedControl
+                    value={billStatusFilter}
+                    onChange={(v) => setBillStatusFilter(v as any)}
+                    options={[
+                      { value: 'ALL', label: 'All' },
+                      { value: 'UNPAID', label: 'Unpaid' },
+                      { value: 'PARTIAL', label: 'Partial' },
+                      { value: 'PAID', label: 'Paid' },
+                      { value: 'OVERDUE', label: 'Overdue' },
+                      { value: 'CANCELLED', label: 'Cancelled' },
+                    ]}
+                  />
+                </div>
+                <p className="text-xs text-text-muted">
+                  {filteredBills.length !== vendorBills.length
+                    ? `Showing ${filteredBills.length} of ${vendorBills.length} bills`
+                    : `${vendorBills.length} total ${vendorBills.length === 1 ? 'bill' : 'bills'}`}
+                </p>
+              </div>
+            )}
 
-            {/* Desktop Search */}
-            <div className="hidden md:block relative flex-1 sm:w-72">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                placeholder="Search payments by description..."
-                value={paymentsSearch}
-                onChange={(e) => setPaymentsSearch(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && fetchPayments()}
-                className="w-full h-11 pl-9 pr-3 text-xs bg-white border-0 rounded-xl shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)] focus:ring-2 focus:ring-[#0F766E]/20 text-slate-800 placeholder:text-slate-400 font-medium focus:outline-none transition-all"
-              />
-            </div>
+            {paymentsSubView === 'OUTSTANDING' && (
+              <p className="text-xs text-text-muted">
+                {filteredVendorsOut.length} {filteredVendorsOut.length === 1 ? 'vendor' : 'vendors'} with pending due or advance
+              </p>
+            )}
+
+            {paymentsSubView === 'HISTORY' && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="md:hidden">
+                  <FilterChips
+                    value={modeFilter}
+                    onChange={(v) => setModeFilter(v as any)}
+                    options={[
+                      { value: 'ALL', label: 'All' },
+                      { value: 'BANK_UPI', label: 'Bank & UPI' },
+                      { value: 'CASH', label: 'Cash Only' },
+                    ]}
+                  />
+                </div>
+                <div className="hidden md:block overflow-x-auto pb-0.5">
+                  <SegmentedControl
+                    value={modeFilter}
+                    onChange={(v) => setModeFilter(v as any)}
+                    options={[
+                      { value: 'ALL', label: 'All' },
+                      { value: 'BANK_UPI', label: 'Bank & UPI' },
+                      { value: 'CASH', label: 'Cash Only' },
+                    ]}
+                  />
+                </div>
+                <p className="text-xs text-text-muted">
+                  {payments.length} total {payments.length === 1 ? 'payment' : 'payments'}
+                </p>
+              </div>
+            )}
           </div>
 
           {loadingPayments ? (
-            <div className="space-y-3">
+            <div className="space-y-2">
               {[1, 2, 3].map((i) => (
-                <Skeleton key={i} className="h-16 w-full rounded-2xl" />
+                <Skeleton key={i} className="h-14 w-full rounded-2xl" />
               ))}
             </div>
+          ) : paymentsSubView === 'BILLS' ? (
+            filteredBills.length === 0 ? (
+              <div className="bg-white border-0 rounded-2xl p-8 text-center shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)]">
+                <EmptyState message="No vendor bills found." />
+              </div>
+            ) : (
+              <>
+                {/* Mobile Native BillRow Cards matching BillsPage */}
+                <div className="md:hidden space-y-3">
+                  {filteredBills.map((b) => {
+                    const st = getDerivedBillStatus(b);
+                    const billStatus: 'paid' | 'partial' | 'unpaid' | 'cancelled' =
+                      st === 'CANCELLED'
+                        ? 'cancelled'
+                        : st === 'PAID'
+                          ? 'paid'
+                          : st === 'PARTIAL'
+                            ? 'partial'
+                            : 'unpaid';
+                    return (
+                      <BillRow
+                        key={b.id}
+                        partyName={b.vendors?.name || 'Vendor'}
+                        amount={b.amount}
+                        invoiceNumber={b.number}
+                        invoiceDate={b.bill_date}
+                        status={billStatus}
+                        isOverdue={st === 'OVERDUE'}
+                        onClick={() => b.vendor_id && setSelectedVendorDetailId(b.vendor_id)}
+                      />
+                    );
+                  })}
+                </div>
+
+                {/* Desktop High-Density Single-Row Format matching BillsPage */}
+                <div className="hidden md:block space-y-2">
+                  {filteredBills.map((b) => {
+                    const st = getDerivedBillStatus(b);
+                    const balance = Math.max(0, Number(b.amount) - Number(b.paid_amount));
+                    const statusBadge =
+                      st === 'CANCELLED' ? (
+                        <span className="w-[74px] py-0.5 text-xs font-semibold rounded-md bg-rose-100/70 text-rose-700 inline-flex items-center justify-center shrink-0">
+                          Cancelled
+                        </span>
+                      ) : st === 'OVERDUE' ? (
+                        <span className="w-[74px] py-0.5 text-xs font-bold rounded-md bg-rose-100 text-rose-800 inline-flex items-center justify-center shrink-0">
+                          Overdue
+                        </span>
+                      ) : st === 'PAID' ? (
+                        <span className="w-[74px] py-0.5 text-xs font-semibold rounded-md bg-emerald-50 text-emerald-700 inline-flex items-center justify-center shrink-0">
+                          Paid
+                        </span>
+                      ) : st === 'PARTIAL' ? (
+                        <span className="w-[74px] py-0.5 text-xs font-semibold rounded-md bg-amber-50 text-amber-700 inline-flex items-center justify-center shrink-0">
+                          Partial
+                        </span>
+                      ) : (
+                        <span className="w-[74px] py-0.5 text-xs font-semibold rounded-md bg-rose-50 text-rose-700 inline-flex items-center justify-center shrink-0">
+                          Unpaid
+                        </span>
+                      );
+
+                    return (
+                      <div
+                        key={b.id}
+                        onClick={() => b.vendor_id && setSelectedVendorDetailId(b.vendor_id)}
+                        className="border-0 rounded-xl px-3.5 py-2 sm:py-2.5 flex items-center gap-2 sm:gap-2.5 bg-white hover:bg-[#FAFBFD] shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)] hover:shadow-[0_4px_16px_rgba(0,0,0,0.06)] transition-all duration-150 cursor-pointer select-none"
+                      >
+                        <div className="w-6 h-6 rounded-md bg-blue-50/80 text-blue-600 flex items-center justify-center shrink-0">
+                          <FileText className="w-3.5 h-3.5" />
+                        </div>
+
+                        <div className="w-[110px] shrink-0">
+                          <span className="text-xs sm:text-sm font-bold font-mono text-slate-900 block truncate">
+                            {b.number}
+                          </span>
+                        </div>
+
+                        <div className="w-[74px] shrink-0 flex items-center justify-center">
+                          {statusBadge}
+                        </div>
+
+                        <div className="h-3.5 w-px bg-[#F1F5F9] shrink-0" />
+
+                        <div className="text-xs sm:text-sm font-normal text-slate-500 truncate flex-1 min-w-0" title={b.description}>
+                          <span>{b.description}</span>
+                        </div>
+
+                        <div className="h-3.5 w-px bg-[#F1F5F9] shrink-0 hidden sm:block" />
+
+                        <div className="w-[92px] shrink-0 hidden sm:flex items-center gap-1.5 text-xs font-medium text-slate-500 whitespace-nowrap">
+                          <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                          <span>{formatDate(b.bill_date)}</span>
+                        </div>
+
+                        <div className="h-3.5 w-px bg-[#F1F5F9] shrink-0 hidden md:block" />
+
+                        <div className="w-[130px] shrink-0 hidden md:flex items-center min-w-0">
+                          <span className="text-xs font-medium text-slate-700 truncate">
+                            {b.vendors?.name || 'Vendor'}
+                          </span>
+                        </div>
+
+                        <div className="h-3.5 w-px bg-[#F1F5F9] shrink-0" />
+
+                        <div className="w-[145px] shrink-0 flex items-center justify-end gap-2 tabular-nums">
+                          <span className="text-xs sm:text-sm font-bold text-slate-900 text-right min-w-[55px] truncate">
+                            {formatINR(b.amount)}
+                          </span>
+                          <div className="w-[78px] text-right shrink-0">
+                            {st === 'CANCELLED' ? (
+                              <span className="text-xs font-semibold text-slate-400 whitespace-nowrap block">Cancelled</span>
+                            ) : balance > 0 ? (
+                              <span className="text-xs font-bold text-rose-600 whitespace-nowrap block">Due: {formatINR(balance)}</span>
+                            ) : (
+                              <span className="text-xs font-semibold text-emerald-600 whitespace-nowrap block">Paid</span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="h-3.5 w-px bg-[#F1F5F9] shrink-0" />
+
+                        <div
+                          className="w-[88px] shrink-0 flex items-center justify-end gap-1.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {b.status === 'ACTIVE' && Number(b.paid_amount) === 0 && (
+                            <button
+                              type="button"
+                              title="Edit Bill"
+                              onClick={() => {
+                                setEditingVendorBill(b);
+                                setIsNewVendorBillOpen(true);
+                              }}
+                              className="w-7 h-7 rounded-lg bg-slate-100/90 hover:bg-[#EAF2F1] text-slate-700 hover:text-[#0F766E] flex items-center justify-center cursor-pointer shadow-2xs"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {b.status === 'ACTIVE' && balance > 0 && (
+                            <button
+                              type="button"
+                              title="Pay Bill"
+                              onClick={() => {
+                                setPayVendorPrefill(
+                                  b.vendors ? { id: b.vendors.id, name: b.vendors.name, mobile: b.vendors.mobile } : { id: b.vendor_id, name: 'Vendor' }
+                                );
+                                setPayBillIdPrefill(b.id);
+                                setPayInitialMode('BILL_PAYMENT');
+                                setIsPayVendorOpen(true);
+                              }}
+                              className="w-7 h-7 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-600 flex items-center justify-center cursor-pointer shadow-2xs"
+                            >
+                              <ArrowUpRight className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {b.status === 'ACTIVE' && (
+                            <button
+                              type="button"
+                              title="Cancel Bill"
+                              onClick={() => {
+                                setCancelBillTarget(b);
+                                setCancelBillReason('');
+                              }}
+                              className="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center cursor-pointer shadow-2xs"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )
+          ) : paymentsSubView === 'OUTSTANDING' ? (
+            filteredVendorsOut.length === 0 ? (
+              <div className="bg-white border-0 rounded-2xl p-8 text-center shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)]">
+                <EmptyState message="No pending vendor payables or advances." />
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredVendorsOut.map((v) => {
+                  const payable = Number(v.outstanding_balance || 0);
+                  const adv = Number(v.advance_balance || 0);
+                  return (
+                    <div
+                      key={v.id}
+                      onClick={() => setSelectedVendorDetailId(v.id)}
+                      className="bg-white border-0 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)] hover:shadow-[0_4px_12px_rgba(0,0,0,0.06)] transition-all cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 text-sm sm:text-base">{v.name}</div>
+                        <div className="text-xs text-slate-500 mt-0.5">
+                          {[v.mobile, v.city, `${v.unpaid_bills_count || 0} unpaid bills`].filter(Boolean).join(' · ')}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                        <div className="text-right tabular-nums">
+                          {payable > 0 && <div className="font-bold text-rose-600 text-base">Due: {formatINR(payable)}</div>}
+                          {adv > 0 && <div className="text-xs font-semibold text-[#0F766E]">Adv: {formatINR(adv)}</div>}
+                        </div>
+                        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                          {payable > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPayVendorPrefill({ id: v.id, name: v.name, mobile: v.mobile });
+                                setPayBillIdPrefill(null);
+                                setPayInitialMode('BILL_PAYMENT');
+                                setIsPayVendorOpen(true);
+                              }}
+                              className="h-8 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+                            >
+                              Pay
+                            </button>
+                          )}
+                          {adv > 0 && payable > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPayVendorPrefill({ id: v.id, name: v.name, mobile: v.mobile });
+                                setPayBillIdPrefill(null);
+                                setPayInitialMode('APPLY_ADVANCE');
+                                setIsPayVendorOpen(true);
+                              }}
+                              className="h-8 px-2.5 rounded-xl bg-[#EAF2F1] text-[#0F766E] text-xs font-semibold cursor-pointer"
+                            >
+                              Apply Adv
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )
           ) : payments.length === 0 ? (
             <div className="bg-white border-0 rounded-2xl p-8 text-center shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)]">
               <EmptyState message="No vendor payments recorded yet." />
             </div>
           ) : (
             <>
-              {/* Mobile Native MoneyRow Cards (md:hidden) */}
               <div className="md:hidden space-y-3">
                 {payments
                   .filter((p) => {
-                    if (modeFilter === 'ALL') return true;
-                    if (modeFilter === 'CASH') return p.mode === 'CASH';
-                    if (modeFilter === 'BANK_UPI') return ['BANK', 'UPI', 'CARD', 'CHEQUE'].includes(p.mode);
+                    if (modeFilter === 'CASH' && p.mode !== 'CASH') return false;
+                    if (modeFilter === 'BANK_UPI' && !['BANK', 'UPI', 'CARD', 'CHEQUE'].includes(p.mode)) return false;
+                    if (paymentsSearch.trim()) {
+                      const q = paymentsSearch.toLowerCase();
+                      return p.description?.toLowerCase().includes(q) || p.vendors?.name?.toLowerCase().includes(q);
+                    }
                     return true;
                   })
-                  .map((p) => {
-                    const modeLabel = p.mode === 'BANK' ? 'Bank' : p.mode === 'UPI' ? 'UPI' : p.mode === 'CASH' ? 'Cash' : p.mode;
-                    return (
-                      <MoneyRow
-                        key={p.id}
-                        title={p.vendors?.name || 'Vendor'}
-                        amount={p.amount}
-                        isMoneyIn={false}
-                        mode={modeLabel}
-                        reference={p.description}
-                        date={p.payment_date}
-                        onClick={() => setSelectedVendorDetailId(p.vendor_id)}
-                      />
-                    );
-                  })}
+                  .map((p) => (
+                    <MoneyRow
+                      key={p.id}
+                      title={p.vendors?.name || 'Vendor'}
+                      amount={p.amount}
+                      isMoneyIn={false}
+                      mode={p.mode === 'BANK' ? 'Bank' : p.mode === 'UPI' ? 'UPI' : p.mode === 'CASH' ? 'Cash' : p.mode}
+                      reference={p.description}
+                      date={p.payment_date}
+                      onClick={() => setSelectedVendorDetailId(p.vendor_id)}
+                    />
+                  ))}
               </div>
 
-              {/* Desktop Payments List (hidden md:block) */}
               <div className="hidden md:block space-y-3">
                 {payments
                   .filter((p) => {
-                    if (modeFilter === 'ALL') return true;
-                    if (modeFilter === 'CASH') return p.mode === 'CASH';
-                    if (modeFilter === 'BANK_UPI') return ['BANK', 'UPI', 'CARD', 'CHEQUE'].includes(p.mode);
+                    if (modeFilter === 'CASH' && p.mode !== 'CASH') return false;
+                    if (modeFilter === 'BANK_UPI' && !['BANK', 'UPI', 'CARD', 'CHEQUE'].includes(p.mode)) return false;
+                    if (paymentsSearch.trim()) {
+                      const q = paymentsSearch.toLowerCase();
+                      return (
+                        p.description?.toLowerCase().includes(q) ||
+                        p.vendors?.name?.toLowerCase().includes(q) ||
+                        p.number?.toLowerCase().includes(q)
+                      );
+                    }
                     return true;
                   })
                   .map((p) => (
@@ -1474,46 +1878,48 @@ export const MoneyPage: React.FC = () => {
                         <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => setSelectedVendorDetailId(p.vendor_id)}
-                            className="font-bold text-slate-900 text-sm sm:text-base hover:text-[#0F766E] flex items-center gap-1 group cursor-pointer truncate transition-colors"
+                            onClick={() => p.vendor_id && setSelectedVendorDetailId(p.vendor_id)}
+                            className="font-bold text-slate-900 text-sm sm:text-base hover:text-[#0F766E] cursor-pointer truncate"
                           >
-                            <Building className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            <span className="truncate">{p.vendors?.name || 'Vendor'}</span>
-                            <ArrowUpRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity text-[#0F766E] shrink-0" />
+                            {p.vendors?.name || 'Vendor'}
                           </button>
-                          <span className="text-[11px] px-2.5 py-0.5 rounded-full font-semibold bg-slate-100 text-slate-700 border-0 shrink-0">
+                          <span className="text-[11px] px-2.5 py-0.5 rounded-full font-semibold bg-slate-100 text-slate-700">
                             {p.mode === 'BANK' ? 'Bank' : p.mode === 'UPI' ? 'UPI' : p.mode === 'CASH' ? 'Cash' : p.mode}
                           </span>
+                          {Number(p.unallocated_amount || 0) > 0 && (
+                            <span className="text-[11px] px-2 py-0.5 rounded-full font-semibold bg-[#EAF2F1] text-[#0F766E]">
+                              Adv: {formatINR(p.unallocated_amount)}
+                            </span>
+                          )}
                         </div>
-
                         <div className="text-xs text-slate-500 truncate">
-                          {formatDate(p.payment_date)} · {p.description} {p.notes && `· ${p.notes}`}
+                          {formatDate(p.payment_date)} · {p.description}
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 shrink-0">
-                        <div className="w-[125px] text-right font-bold text-danger text-base sm:text-lg tabular-nums shrink-0 truncate">
+                      <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                        <div className="w-[125px] text-right font-bold text-danger text-base sm:text-lg tabular-nums">
                           -{formatINR(p.amount)}
                         </div>
-
-                        <div className="w-[76px] shrink-0 flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPaymentToEdit(p);
-                              setIsNewPaymentOpen(true);
-                            }}
-                            className="w-8 h-8 rounded-xl bg-slate-100/90 hover:bg-[#EAF2F1] text-slate-700 hover:text-[#0F766E] flex items-center justify-center transition-all cursor-pointer shadow-2xs hover:scale-105"
-                            title="Edit Payment Details"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-
+                        <div className="flex items-center gap-1.5">
+                          {(!p.payment_kind || p.payment_kind === 'DIRECT_PAYMENT') && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPaymentToEdit(p);
+                                setIsNewPaymentOpen(true);
+                              }}
+                              className="w-8 h-8 rounded-xl bg-slate-100/90 hover:bg-[#EAF2F1] text-slate-700 hover:text-[#0F766E] flex items-center justify-center cursor-pointer"
+                              title="Edit Payment"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => setPaymentToDelete(p)}
                             title="Delete payment"
-                            className="w-8 h-8 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 hover:text-rose-700 flex items-center justify-center transition-all cursor-pointer shadow-2xs hover:scale-105"
+                            className="w-8 h-8 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1525,7 +1931,8 @@ export const MoneyPage: React.FC = () => {
             </>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* TAB: BANK IN/OUT LEDGER */}
       {activeTab === 'bank' && (
@@ -1534,7 +1941,12 @@ export const MoneyPage: React.FC = () => {
             setReceivePrefillCustomer(undefined);
             setIsReceivePaymentOpen(true);
           }}
-          onRecordPayment={() => setIsNewPaymentOpen(true)}
+          onRecordPayment={() => {
+            setPayVendorPrefill(null);
+            setPayBillIdPrefill(null);
+            setPayInitialMode('BILL_PAYMENT');
+            setIsPayVendorOpen(true);
+          }}
         />
       )}
 
@@ -2156,14 +2568,88 @@ export const MoneyPage: React.FC = () => {
         open={Boolean(selectedVendorDetailId)}
         onOpenChange={(v) => !v && setSelectedVendorDetailId(null)}
         vendorId={selectedVendorDetailId}
-        onRecordPayment={() => {
+        onRecordPayment={(vId) => {
           setSelectedVendorDetailId(null);
-          setIsNewPaymentOpen(true);
+          const v = vendorOutstandingList.find((x) => x.id === vId);
+          setPayVendorPrefill(v ? { id: v.id, name: v.name, mobile: v.mobile } : { id: vId, name: 'Vendor' });
+          setPayBillIdPrefill(null);
+          setPayInitialMode('BILL_PAYMENT');
+          setIsPayVendorOpen(true);
         }}
         onVendorUpdated={() => {
           fetchPayments();
         }}
       />
+
+      {/* New / Edit Vendor Bill Sheet */}
+      <NewVendorBillSheet
+        open={isNewVendorBillOpen}
+        onOpenChange={(o) => {
+          setIsNewVendorBillOpen(o);
+          if (!o) {
+            setEditingVendorBill(null);
+            setPrefillBillVendorId(null);
+          }
+        }}
+        prefillVendorId={prefillBillVendorId}
+        editingBill={editingVendorBill}
+        onSuccess={() => {
+          fetchPayments();
+        }}
+      />
+
+      {/* Pay Vendor / Bulk Settlement / Advance Sheet */}
+      <PayVendorSheet
+        open={isPayVendorOpen}
+        onOpenChange={setIsPayVendorOpen}
+        prefillVendor={payVendorPrefill}
+        prefillBillId={payBillIdPrefill}
+        initialMode={payInitialMode}
+        onSuccess={() => {
+          fetchPayments();
+        }}
+      />
+
+      {/* Cancel Vendor Bill Dialog */}
+      <Dialog
+        open={Boolean(cancelBillTarget)}
+        onOpenChange={(v) => !v && setCancelBillTarget(null)}
+        title={`Cancel Vendor Bill ${cancelBillTarget?.number || ''}`}
+        description={
+          Number(cancelBillTarget?.paid_amount || 0) > 0
+            ? `Paid amount (${formatINR(cancelBillTarget.paid_amount)}) will move to unused Vendor Advance.`
+            : 'Cancelled bills stay in audit history and are excluded from Payable and Profit & Loss.'
+        }
+        className="sm:max-w-[440px]"
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="text-xs font-semibold text-slate-600 block mb-1.5">
+              Cancellation Reason *
+            </label>
+            <input
+              type="text"
+              value={cancelBillReason}
+              onChange={(e) => setCancelBillReason(e.target.value)}
+              placeholder="e.g. Duplicate entry or cancelled order..."
+              className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setCancelBillTarget(null)}>
+              Keep Bill
+            </Button>
+            <Button
+              variant="primary"
+              loading={cancellingBill}
+              onClick={handleConfirmCancelVendorBill}
+              className="bg-rose-600 hover:bg-rose-700 text-white"
+            >
+              Confirm Cancel
+            </Button>
+          </div>
+        </div>
+      </Dialog>
 
       {/* New Expense Modal */}
       <NewExpenseModal

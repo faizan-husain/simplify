@@ -358,61 +358,145 @@ export function buildVendorLedgerStatementProps(params: {
   periodLabel: string;
   summary: any;
   payments: any[];
+  bills?: any[];
+  entries?: any[];
 }): Omit<StatementPdfProps, 'simplifyLogo' | 'businessLogo'> {
-  const { business, vendor, periodLabel, summary, payments } = params;
+  const { business, vendor, periodLabel, summary, payments, entries = [] } = params;
+  const hasAPEntries = entries && entries.length > 0;
+  const hasBills = Number(summary?.total_billed || 0) > 0 || Number(summary?.total_payable || 0) > 0;
+
+  const partyParts = [
+    vendor?.mobile ? `Mobile: ${vendor.mobile}` : null,
+    vendor?.whatsapp && vendor.whatsapp !== vendor.mobile ? `WhatsApp: ${vendor.whatsapp}` : null,
+    vendor?.city ? vendor.city : null,
+    vendor?.address ? vendor.address : null,
+  ].filter(Boolean);
+
   return {
     title: `Vendor Statement - ${vendor?.name || 'Vendor'}`,
     pillLabel: 'VENDOR STATEMENT',
     partyName: vendor?.name || 'Vendor',
-    partySub: vendor?.mobile ? `Mobile: ${vendor.mobile}` : 'No phone recorded',
+    partySub: partyParts.length > 0 ? partyParts.join(' · ') : 'No phone recorded',
     periodLabel,
     business,
-    kpis: [
-      { label: 'Total Paid', value: formatPdfINR(summary?.total_paid || 0) },
-      { label: 'Cash Paid', value: formatPdfINR(summary?.cash_paid || 0) },
-      { label: 'Bank / Online Paid', value: formatPdfINR(summary?.bank_paid || 0) },
-      { label: 'Payments Count', value: String(summary?.payment_count || payments.length) },
-    ],
-    sections: [
-      {
-        title: `Vendor Payment History (${payments.length})`,
-        columns: [
-          { key: 'payment_date', header: 'Date', width: '15%', format: (p) => formatPdfDate(p.payment_date) },
+    kpis: hasBills || hasAPEntries
+      ? [
+          { label: 'Total Billed', value: formatPdfINR(summary?.total_billed || 0) },
+          { label: 'Total Paid', value: formatPdfINR(summary?.total_paid || 0) },
           {
-            key: 'description',
-            header: 'Description',
-            flex: 1,
-            bold: true,
-            format: (p) => p.description || '—',
-            subText: (p) => p.notes || null,
+            label: 'Payable Due',
+            value: formatPdfINR(summary?.total_payable ?? summary?.outstanding_balance ?? 0),
+            color:
+              Number(summary?.total_payable ?? summary?.outstanding_balance ?? 0) > 0
+                ? PDF_COLORS.dangerText
+                : PDF_COLORS.emeraldText,
           },
           {
-            key: 'mode',
-            header: 'Mode & Account',
-            width: '22%',
-            format: (p) => `${p.mode}${p.bank_name ? ` (${p.bank_name})` : ''}`,
+            label: 'Unused Advance',
+            value: formatPdfINR(summary?.advance_balance || 0),
+            color: PDF_COLORS.tealAccent,
           },
+        ]
+      : [
+          { label: 'Total Paid', value: formatPdfINR(summary?.total_paid || 0) },
+          { label: 'Cash Paid', value: formatPdfINR(summary?.cash_paid || 0) },
+          { label: 'Bank / Online Paid', value: formatPdfINR(summary?.bank_paid || 0) },
+          { label: 'Payments Count', value: String(summary?.payment_count || payments.length) },
+        ],
+    sections: hasAPEntries
+      ? [
           {
-            key: 'invoice_number',
-            header: 'Linked Bill',
-            width: '14%',
-            align: 'center',
-            format: (p) => (p.invoice_number ? `#${p.invoice_number}` : '—'),
+            title: `Vendor Ledger (${entries.length} entries)`,
+            columns: [
+              { key: 'txn_date', header: 'Date', width: '13%', format: (e) => formatPdfDate(e.txn_date) },
+              {
+                key: 'ref_no',
+                header: 'Ref / Type',
+                width: '18%',
+                bold: true,
+                format: (e) => e.ref_no || e.entry_type,
+                subText: (e) => e.external_ref || e.mode || null,
+              },
+              {
+                key: 'description',
+                header: 'Particulars',
+                flex: 1,
+                format: (e) => e.description || '—',
+                subText: (e) => e.notes || null,
+              },
+              {
+                key: 'debit_payable',
+                header: 'Billed (+)',
+                width: '13%',
+                align: 'right',
+                format: (e) => (Number(e.debit_payable) > 0 ? formatPdfINR(e.debit_payable) : '—'),
+              },
+              {
+                key: 'cash_paid',
+                header: 'Paid (-)',
+                width: '13%',
+                align: 'right',
+                color: (e) => (Number(e.cash_paid) > 0 || Number(e.credit_payable) > 0 ? PDF_COLORS.emeraldText : PDF_COLORS.inkMuted),
+                format: (e) =>
+                  Number(e.cash_paid) > 0
+                    ? formatPdfINR(e.cash_paid)
+                    : Number(e.credit_payable) > 0
+                      ? formatPdfINR(e.credit_payable)
+                      : '—',
+              },
+              {
+                key: 'running_balance',
+                header: 'Payable Bal',
+                width: '15%',
+                align: 'right',
+                bold: true,
+                format: (e) => formatPdfINR(e.running_balance || 0),
+              },
+            ],
+            rows: entries,
+            emptyText: 'No ledger transactions found in the selected period.',
           },
+        ]
+      : [
           {
-            key: 'amount',
-            header: 'Amount Paid',
-            width: '17%',
-            align: 'right',
-            bold: true,
-            color: () => PDF_COLORS.dangerText,
-            format: (p) => formatPdfINR(p.amount),
+            title: `Vendor Payment History (${payments.length})`,
+            columns: [
+              { key: 'payment_date', header: 'Date', width: '15%', format: (p) => formatPdfDate(p.payment_date) },
+              {
+                key: 'description',
+                header: 'Description',
+                flex: 1,
+                bold: true,
+                format: (p) => p.description || '—',
+                subText: (p) => p.notes || null,
+              },
+              {
+                key: 'mode',
+                header: 'Mode & Account',
+                width: '22%',
+                format: (p) => `${p.mode}${p.bank_name ? ` (${p.bank_name})` : ''}`,
+              },
+              {
+                key: 'invoice_number',
+                header: 'Linked Bill',
+                width: '14%',
+                align: 'center',
+                format: (p) => (p.invoice_number ? `#${p.invoice_number}` : '—'),
+              },
+              {
+                key: 'amount',
+                header: 'Amount Paid',
+                width: '17%',
+                align: 'right',
+                bold: true,
+                color: () => PDF_COLORS.dangerText,
+                format: (p) => formatPdfINR(p.amount),
+              },
+            ],
+            rows: payments,
+            emptyText: 'No payments made to this vendor in the selected period.',
           },
         ],
-        rows: payments,
-        emptyText: 'No payments made to this vendor in the selected period.',
-      },
-    ],
   };
 }
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ZoomIn, ZoomOut, RefreshCw } from 'lucide-react';
 
 export interface PdfPreviewProps {
@@ -9,9 +9,25 @@ export interface PdfPreviewProps {
   className?: string;
 }
 
+let cachedPdfjsPromise: Promise<any> | null = null;
+
+async function getPdfjs() {
+  if (!cachedPdfjsPromise) {
+    cachedPdfjsPromise = import('pdfjs-dist').then((pdfjs) => {
+      pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+        'pdfjs-dist/build/pdf.worker.min.mjs',
+        import.meta.url
+      ).toString();
+      return pdfjs;
+    });
+  }
+  return await cachedPdfjsPromise;
+}
+
 /**
  * In-app vector-sharp PDF preview rendered directly from the generated PDF Blob via pdfjs-dist.
- * Guarantees Preview === Save === Share === Print (zero <iframe>/<embed> mobile bugs).
+ * Uses offscreen fragment atomic swap, singleton PDFWorker, and scrollbar-jitter filtering
+ * so opening/zooming modals never flashes or lags.
  */
 export const PdfPreview: React.FC<PdfPreviewProps> = ({
   blob,
@@ -21,41 +37,65 @@ export const PdfPreview: React.FC<PdfPreviewProps> = ({
   className = '',
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const stackRef = useRef<HTMLDivElement>(null);
+  const lastRenderedWidthRef = useRef<number>(0);
+
   const [pageCount, setPageCount] = useState(0);
   const [rendering, setRendering] = useState(false);
+  const [hasPaintedOnce, setHasPaintedOnce] = useState(false);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
-  const [containerWidth, setContainerWidth] = useState(520);
+  const [containerWidth, setContainerWidth] = useState<number>(0);
 
+  // Measure initial width synchronously before paint so we avoid 520px -> realWidth double render
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const w = Math.floor(el.clientWidth - 16);
+    if (w > 120) {
+      setContainerWidth(w);
+    }
+  }, []);
+
+  // Debounced ResizeObserver that ignores <= 24px jitter (e.g. vertical scrollbar appearing/disappearing)
   useEffect(() => {
     const el = containerRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
     const ro = new ResizeObserver((entries) => {
-      const w = entries[0]?.contentRect?.width;
-      if (w && w > 120) {
-        setContainerWidth(Math.floor(w - 24));
-      }
+      const raw = entries[0]?.contentRect?.width || el.clientWidth;
+      const next = Math.floor(raw - 16);
+      if (next <= 120) return;
+
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        setContainerWidth((prev) => {
+          if (prev > 0 && Math.abs(next - prev) < 24) return prev;
+          return next;
+        });
+      }, 150);
     });
+
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      if (timer) clearTimeout(timer);
+      ro.disconnect();
+    };
   }, []);
 
   useEffect(() => {
-    if (!blob || !containerRef.current) return;
+    if (!blob || !stackRef.current || containerWidth <= 0) return;
     let cancelled = false;
     let loadingTask: any = null;
     let pdfDoc: any = null;
+    const activeRenderTasks: any[] = [];
 
     const renderPages = async () => {
       setRendering(true);
       setRenderError(null);
       try {
-        const pdfjs = await import('pdfjs-dist');
-        pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-          'pdfjs-dist/build/pdf.worker.min.mjs',
-          import.meta.url
-        ).toString();
-
+        const pdfjs = await getPdfjs();
         const bytes = new Uint8Array(await blob.arrayBuffer());
         if (cancelled) return;
 
@@ -63,46 +103,56 @@ export const PdfPreview: React.FC<PdfPreviewProps> = ({
         pdfDoc = await loadingTask.promise;
         if (cancelled) return;
 
-        setPageCount(pdfDoc.numPages);
-        const host = containerRef.current;
-        if (!host) return;
-        const canvasStack = host.querySelector('[data-pdf-pages]') as HTMLDivElement | null;
-        if (!canvasStack) return;
+        const targetNumPages = pdfDoc.numPages;
+        const fragment = document.createDocumentFragment();
+        const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
 
-        canvasStack.innerHTML = '';
-        const dpr = Math.min(2.5, Math.max(1, window.devicePixelRatio || 1));
-
-        for (let p = 1; p <= pdfDoc.numPages; p++) {
-          if (cancelled) break;
+        for (let p = 1; p <= targetNumPages; p++) {
+          if (cancelled) return;
           const page = await pdfDoc.getPage(p);
           const unscaledVp = page.getViewport({ scale: 1 });
-          const fitScale = Math.max(0.5, (containerWidth / unscaledVp.width) * zoom);
+          // Cap A5 natural preview width cleanly so text isn't over-magnified on wide desktops
+          const effectiveWidth =
+            unscaledVp.width < 460 ? Math.min(containerWidth, 540) : containerWidth;
+          const fitScale = Math.max(0.5, (effectiveWidth / unscaledVp.width) * zoom);
+          const cssW = Math.round(unscaledVp.width * fitScale);
+          const cssH = Math.round(unscaledVp.height * fitScale);
           const vp = page.getViewport({ scale: fitScale * dpr });
 
           const pageWrap = document.createElement('div');
           pageWrap.className =
             'bg-white rounded-xl shadow-[0_4px_24px_rgba(0,0,0,0.08),0_1px_4px_rgba(0,0,0,0.04)] overflow-hidden mx-auto';
-          pageWrap.style.width = `${Math.round(unscaledVp.width * fitScale)}px`;
+          pageWrap.style.width = `${cssW}px`;
 
           const canvas = document.createElement('canvas');
           canvas.width = Math.round(vp.width);
           canvas.height = Math.round(vp.height);
-          canvas.style.width = `${Math.round(unscaledVp.width * fitScale)}px`;
-          canvas.style.height = `${Math.round(unscaledVp.height * fitScale)}px`;
+          canvas.style.width = `${cssW}px`;
+          canvas.style.height = `${cssH}px`;
           canvas.style.display = 'block';
 
           const ctx = canvas.getContext('2d');
           if (ctx) {
             ctx.fillStyle = '#FFFFFF';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
-            await page.render({ canvasContext: ctx, viewport: vp, canvas } as any).promise;
+            const renderTask = page.render({ canvasContext: ctx, viewport: vp, canvas } as any);
+            activeRenderTasks.push(renderTask);
+            await renderTask.promise;
           }
 
+          if (cancelled) return;
           pageWrap.appendChild(canvas);
-          canvasStack.appendChild(pageWrap);
+          fragment.appendChild(pageWrap);
         }
+
+        if (cancelled || !stackRef.current) return;
+        // Atomic DOM swap keeps previous pages visible until new pages are 100% painted (zero flash)
+        stackRef.current.replaceChildren(fragment);
+        lastRenderedWidthRef.current = containerWidth;
+        setPageCount(targetNumPages);
+        setHasPaintedOnce(true);
       } catch (err: any) {
-        if (!cancelled) {
+        if (!cancelled && err?.name !== 'RenderingCancelledException') {
           setRenderError(err?.message || 'Failed to render PDF preview');
         }
       } finally {
@@ -120,6 +170,13 @@ export const PdfPreview: React.FC<PdfPreviewProps> = ({
 
     return () => {
       cancelled = true;
+      for (const task of activeRenderTasks) {
+        try {
+          task?.cancel?.();
+        } catch {
+          // ignore
+        }
+      }
       try {
         pdfDoc?.cleanup?.();
         loadingTask?.destroy?.();
@@ -147,16 +204,18 @@ export const PdfPreview: React.FC<PdfPreviewProps> = ({
     );
   }
 
+  const showInitialLoader = !hasPaintedOnce && (loading || rendering || !blob);
+
   return (
     <div ref={containerRef} className={`flex flex-col w-full ${className}`}>
       {/* Toolbar: Page Indicator & Zoom Controls */}
       <div className="flex items-center justify-between px-2 pb-2 text-[11px] text-slate-500">
         <span className="font-medium tabular-nums">
-          {loading || rendering
-            ? 'Rendering crisp PDF...'
+          {showInitialLoader
+            ? 'Preparing PDF...'
             : pageCount > 0
             ? `${pageCount} ${pageCount === 1 ? 'page' : 'pages'}`
-            : 'Preparing PDF'}
+            : 'Ready'}
         </span>
         <div className="flex items-center gap-1">
           <button
@@ -182,15 +241,21 @@ export const PdfPreview: React.FC<PdfPreviewProps> = ({
       </div>
 
       {/* Rendered PDF Canvas Stack */}
-      <div className="relative flex-1 min-h-[260px]">
-        {(loading || (rendering && pageCount === 0)) && (
-          <div className="flex items-center justify-center py-16 text-xs font-medium text-slate-500">
-            Generating vector PDF preview...
+      <div className="relative flex-1 min-h-[380px]">
+        {showInitialLoader && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-xs font-medium text-slate-400">
+            <div className="w-5 h-5 border-2 border-[#0F766E]/25 border-t-[#0F766E] rounded-full animate-spin" />
+            <span>Loading preview...</span>
           </div>
         )}
-        <div data-pdf-pages className="space-y-4 pb-2" />
+        <div
+          ref={stackRef}
+          data-pdf-pages
+          className={`space-y-4 pb-2 transition-opacity duration-150 ${
+            hasPaintedOnce ? 'opacity-100' : 'opacity-0'
+          }`}
+        />
       </div>
     </div>
   );
 };
-
