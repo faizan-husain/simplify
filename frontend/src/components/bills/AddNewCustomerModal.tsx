@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Dialog } from '../ui/Dialog';
 import { supabase } from '../../lib/supabase';
 import { normaliseMobile, isValidIndianMobile } from '../../lib/auth';
@@ -56,22 +56,28 @@ export const AddNewCustomerModal: React.FC<AddNewCustomerModalProps> = ({
   const [saving, setSaving] = useState(false);
   const [duplicateMatches, setDuplicateMatches] = useState<MatchingDuplicate[]>([]);
   const [checkingDuplicate, setCheckingDuplicate] = useState(false);
+  const prevOpenRef = useRef(false);
 
-  // Sync initial values when modal opens
+  // Sync initial values only on manual open transition (never wipe on tab switch)
   useEffect(() => {
-    if (open) {
-      setName(initialName);
-      setMobile(initialMobile);
-      setCustomerType(initialType);
-      setEmail('');
-      setAddress('');
-      setWhatsapp('');
-      setDuplicateMatches([]);
-      setShowOptionalFields(false);
+    if (!open) {
+      prevOpenRef.current = false;
+      return;
+    }
+    if (prevOpenRef.current) return;
+    prevOpenRef.current = true;
 
-      if (initialMobile && isValidIndianMobile(initialMobile)) {
-        checkMobileDuplicate(initialMobile);
-      }
+    setName(initialName);
+    setMobile(initialMobile);
+    setCustomerType(initialType);
+    setEmail('');
+    setAddress('');
+    setWhatsapp('');
+    setDuplicateMatches([]);
+    setShowOptionalFields(false);
+
+    if (initialMobile && isValidIndianMobile(initialMobile)) {
+      checkMobileDuplicate(initialMobile);
     }
   }, [open, initialName, initialMobile, initialType]);
 

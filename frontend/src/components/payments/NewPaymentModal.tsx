@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import { getErrorMessage } from '../../i18n';
 import { Dialog } from '../ui/Dialog';
@@ -51,6 +51,8 @@ export const NewPaymentModal: React.FC<NewPaymentModalProps> = ({
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [isNewVendorOpen, setIsNewVendorOpen] = useState(false);
+  const prevOpenRef = useRef(false);
+  const lastEditIdRef = useRef<string | null>(null);
 
   // Fetch vendors and bank accounts
   useEffect(() => {
@@ -87,16 +89,27 @@ export const NewPaymentModal: React.FC<NewPaymentModalProps> = ({
     fetchData();
   }, [open, prefillVendorId, paymentToEdit]);
 
-  // Pre-fill state when editing payment
+  // Pre-fill state only when opening or switching record (never reset while typing on tab switch)
   useEffect(() => {
-    if (open && paymentToEdit) {
+    if (!open) {
+      prevOpenRef.current = false;
+      lastEditIdRef.current = null;
+      return;
+    }
+    const editId = paymentToEdit?.id || null;
+    const isFreshOpen = !prevOpenRef.current || lastEditIdRef.current !== editId;
+    prevOpenRef.current = true;
+    lastEditIdRef.current = editId;
+    if (!isFreshOpen) return;
+
+    if (paymentToEdit) {
       setAmount(String(paymentToEdit.amount || ''));
       setMode(paymentToEdit.mode || 'CASH');
       setDescription(paymentToEdit.description || '');
       setPaymentDate(paymentToEdit.payment_date || new Date().toISOString().split('T')[0]);
       setNotes(paymentToEdit.notes || '');
       setSelectedBankId(paymentToEdit.bank_account_id || '');
-    } else if (open && !paymentToEdit) {
+    } else {
       setAmount('');
       setDescription('');
       setNotes('');

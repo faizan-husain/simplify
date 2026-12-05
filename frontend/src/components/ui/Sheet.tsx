@@ -26,6 +26,7 @@ export const Sheet: React.FC<SheetProps> = ({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[#0F172A]/65 backdrop-blur-sm animate-in fade-in duration-200" />
         <DialogPrimitive.Content
+          onFocusOutside={(e) => e.preventDefault()}
           className={twMerge(
             clsx(
               'fixed z-50 flex flex-col bg-white shadow-pop duration-200 animate-in overflow-hidden',

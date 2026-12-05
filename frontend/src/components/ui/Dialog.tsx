@@ -28,6 +28,7 @@ export const Dialog: React.FC<DialogProps> = ({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[#0F172A]/65 backdrop-blur-sm animate-in fade-in duration-200 print:hidden" />
         <DialogPrimitive.Content
+          onFocusOutside={(e) => e.preventDefault()}
           className={twMerge(
             clsx(
               'fixed z-50 bg-white shadow-[0_20px_60px_rgba(0,0,0,0.15)] duration-200 animate-in border-0 flex flex-col overflow-hidden isolate',

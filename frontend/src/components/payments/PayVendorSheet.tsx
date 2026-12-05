@@ -76,9 +76,16 @@ export const PayVendorSheet: React.FC<PayVendorSheetProps> = ({
 
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const prevOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      prevOpenRef.current = false;
+      return;
+    }
+    if (prevOpenRef.current) return;
+    prevOpenRef.current = true;
+
     idempotencyKeyRef.current = generateIdempotencyKey('vpay');
     setErrorMsg(null);
     setFlowMode(initialMode);

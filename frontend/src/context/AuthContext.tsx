@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { Database } from '../types/supabase';
@@ -25,6 +25,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [member, setMember] = useState<Member | null>(null);
   const [business, setBusiness] = useState<Business | null>(null);
   const [loading, setLoading] = useState(true);
+  const loadedUserIdRef = useRef<string | null>(null);
 
   const fetchProfile = async (currentUser: User) => {
     try {
@@ -79,6 +80,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (memberData) {
+        loadedUserIdRef.current = currentUser.id;
         setMember(memberData as Member);
 
         const { data: bizData } = await supabase
@@ -93,6 +95,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } else {
         // No active member found; sign out cleanly without auto-logging in to demo accounts
+        loadedUserIdRef.current = null;
         setMember(null);
         setBusiness(null);
         setUser(null);
@@ -146,10 +149,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setLoading(false);
     });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       setSession(session);
-      setUser(session?.user ?? null);
       if (session?.user) {
+        // Never unmount active pages/modals (setLoading(true)) when refreshing token or returning to tab for the same user
+        if (event === 'TOKEN_REFRESHED' || loadedUserIdRef.current === session.user.id) {
+          setUser((prev) => (prev?.id === session.user.id ? prev : session.user));
+          setLoading(false);
+          if (event === 'USER_UPDATED') {
+            void fetchProfile(session.user);
+          }
+          return;
+        }
+
+        setUser(session.user);
         setLoading(true);
         try {
           await fetchProfile(session.user);
@@ -157,6 +170,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setLoading(false);
         }
       } else {
+        loadedUserIdRef.current = null;
+        setUser(null);
         setMember(null);
         setBusiness(null);
         setLoading(false);
@@ -171,6 +186,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signOut = async () => {
     await supabase.auth.signOut();
+    loadedUserIdRef.current = null;
     setUser(null);
     setSession(null);
     setMember(null);

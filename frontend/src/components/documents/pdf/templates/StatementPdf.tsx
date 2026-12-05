@@ -266,6 +266,13 @@ export function buildCustomerLedgerStatementProps(params: {
   entries: any[];
 }): Omit<StatementPdfProps, 'simplifyLogo' | 'businessLogo'> {
   const { business, customer, periodLabel, showOpening, summary, entries } = params;
+  const orderedEntries = [...(entries || [])].sort((a, b) => {
+    if (a?.type === 'OPENING_BALANCE' && b?.type !== 'OPENING_BALANCE') return -1;
+    if (b?.type === 'OPENING_BALANCE' && a?.type !== 'OPENING_BALANCE') return 1;
+    const dateCmp = String(a?.entry_date || '').localeCompare(String(b?.entry_date || ''));
+    if (dateCmp !== 0) return dateCmp;
+    return String(a?.sort_ts || a?.created_at || '').localeCompare(String(b?.sort_ts || b?.created_at || ''));
+  });
   const kpis: StatementKpiCard[] = [];
   if (showOpening) {
     kpis.push({ label: 'Opening Balance', value: formatPdfINR(summary?.opening_balance || 0) });
@@ -297,7 +304,7 @@ export function buildCustomerLedgerStatementProps(params: {
     kpis,
     sections: [
       {
-        title: `Ledger Transactions (${entries.length})`,
+        title: `Ledger Transactions (${orderedEntries.length})`,
         columns: [
           { key: 'entry_date', header: 'Date', width: '15%', format: (e) => formatPdfDate(e.entry_date) },
           {
@@ -345,7 +352,7 @@ export function buildCustomerLedgerStatementProps(params: {
             format: (e) => formatPdfINR(e.running_balance),
           },
         ],
-        rows: entries,
+        rows: orderedEntries,
         emptyText: 'No transactions recorded for this customer in the selected period.',
       },
     ],
@@ -362,7 +369,21 @@ export function buildVendorLedgerStatementProps(params: {
   entries?: any[];
 }): Omit<StatementPdfProps, 'simplifyLogo' | 'businessLogo'> {
   const { business, vendor, periodLabel, summary, payments, entries = [] } = params;
-  const hasAPEntries = entries && entries.length > 0;
+  const orderedEntries = [...(entries || [])].sort((a, b) => {
+    const dateCmp = String(a?.txn_date || '').localeCompare(String(b?.txn_date || ''));
+    if (dateCmp !== 0) return dateCmp;
+    const ordCmp = Number(a?.sort_ord ?? 0) - Number(b?.sort_ord ?? 0);
+    if (ordCmp !== 0) return ordCmp;
+    const tsCmp = String(a?.sort_ts || '').localeCompare(String(b?.sort_ts || ''));
+    if (tsCmp !== 0) return tsCmp;
+    return String(a?.id || '').localeCompare(String(b?.id || ''));
+  });
+  const orderedPayments = [...(payments || [])].sort((a, b) => {
+    const dateCmp = String(a?.payment_date || '').localeCompare(String(b?.payment_date || ''));
+    if (dateCmp !== 0) return dateCmp;
+    return String(a?.created_at || '').localeCompare(String(b?.created_at || ''));
+  });
+  const hasAPEntries = orderedEntries.length > 0;
   const hasBills = Number(summary?.total_billed || 0) > 0 || Number(summary?.total_payable || 0) > 0;
 
   const partyParts = [
@@ -406,7 +427,7 @@ export function buildVendorLedgerStatementProps(params: {
     sections: hasAPEntries
       ? [
           {
-            title: `Vendor Ledger (${entries.length} entries)`,
+            title: `Vendor Ledger (${orderedEntries.length} entries)`,
             columns: [
               { key: 'txn_date', header: 'Date', width: '13%', format: (e) => formatPdfDate(e.txn_date) },
               {
@@ -453,13 +474,13 @@ export function buildVendorLedgerStatementProps(params: {
                 format: (e) => formatPdfINR(e.running_balance || 0),
               },
             ],
-            rows: entries,
+            rows: orderedEntries,
             emptyText: 'No ledger transactions found in the selected period.',
           },
         ]
       : [
           {
-            title: `Vendor Payment History (${payments.length})`,
+            title: `Vendor Payment History (${orderedPayments.length})`,
             columns: [
               { key: 'payment_date', header: 'Date', width: '15%', format: (p) => formatPdfDate(p.payment_date) },
               {
@@ -493,7 +514,7 @@ export function buildVendorLedgerStatementProps(params: {
                 format: (p) => formatPdfINR(p.amount),
               },
             ],
-            rows: payments,
+            rows: orderedPayments,
             emptyText: 'No payments made to this vendor in the selected period.',
           },
         ],

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import { formatINR } from '../../lib/money';
 import { getErrorMessage } from '../../i18n';
@@ -40,6 +40,8 @@ export const EditReceiptModal: React.FC<EditReceiptModalProps> = ({
   const [bankAccounts, setBankAccounts] = useState<Array<{ id: string; bank_name: string; account_name: string; account_number?: string | null }>>([]);
   const [selectedBankId, setSelectedBankId] = useState<string>('');
   const [saving, setSaving] = useState(false);
+  const prevOpenRef = useRef(false);
+  const lastEditIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     supabase
@@ -53,7 +55,18 @@ export const EditReceiptModal: React.FC<EditReceiptModalProps> = ({
   }, []);
 
   useEffect(() => {
-    if (receipt && open) {
+    if (!open) {
+      prevOpenRef.current = false;
+      lastEditIdRef.current = null;
+      return;
+    }
+    const editId = receipt?.id || null;
+    const isFreshOpen = !prevOpenRef.current || lastEditIdRef.current !== editId;
+    prevOpenRef.current = true;
+    lastEditIdRef.current = editId;
+    if (!isFreshOpen) return;
+
+    if (receipt) {
       setReceiptDate(receipt.receipt_date || '');
       setMode(receipt.mode || 'CASH');
       setReference(receipt.reference || '');

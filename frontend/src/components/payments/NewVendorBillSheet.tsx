@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Decimal from 'decimal.js';
-import { ChevronDown, ChevronUp, Plus, Search } from 'lucide-react';
+import { ChevronDown, ChevronUp, Plus, RotateCcw, Search } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { generateIdempotencyKey } from '../../lib/idempotency';
 import { getErrorMessage } from '../../i18n';
@@ -74,10 +74,25 @@ export const NewVendorBillSheet: React.FC<NewVendorBillSheetProps> = ({
   const [payReference, setPayReference] = useState('');
 
   const [saving, setSaving] = useState(false);
+  const [loadingPrevious, setLoadingPrevious] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const prevOpenRef = useRef(false);
+  const lastEditIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      prevOpenRef.current = false;
+      lastEditIdRef.current = null;
+      return;
+    }
+
+    const editId = editingBill?.id || null;
+    const isFreshOpen = !prevOpenRef.current || lastEditIdRef.current !== editId;
+    prevOpenRef.current = true;
+    lastEditIdRef.current = editId;
+
+    if (!isFreshOpen) return;
+
     idempotencyKeyRef.current = generateIdempotencyKey('vbill');
     setErrorMsg(null);
     setVendorDropdownOpen(false);
@@ -158,6 +173,51 @@ export const NewVendorBillSheet: React.FC<NewVendorBillSheetProps> = ({
       (v.city && v.city.toLowerCase().includes(q))
     );
   });
+
+  const handleSameAsPreviousBill = async () => {
+    setLoadingPrevious(true);
+    setErrorMsg(null);
+    try {
+      const { data: latestBill, error } = await supabase
+        .from('vendor_bills')
+        .select('*, vendors(id, name, type, mobile, whatsapp, city)')
+        .is('deleted_at', null)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!latestBill) {
+        showToast('No previous vendor bill found', 'info');
+        return;
+      }
+
+      const b = latestBill as any;
+      const matchedVendor = vendors.find((v) => v.id === b.vendor_id) || b.vendors || null;
+      if (matchedVendor) {
+        setSelectedVendor(matchedVendor);
+        setVendorSearch(matchedVendor.name || '');
+        setVendorDropdownOpen(false);
+      }
+
+      setDescription(b.description || '');
+      const amtStr = b.amount ? String(b.amount) : '';
+      setAmount(amtStr);
+      if (payOption === 'PAY_NOW' && amtStr) {
+        setPayAmount(amtStr);
+      }
+      setInvoiceId(b.invoice_id || '');
+      setNotes(b.notes || '');
+      if (b.invoice_id || b.notes) {
+        setShowOptional(true);
+      }
+      showToast('Loaded details from previous vendor bill', 'success');
+    } catch {
+      showToast('Failed to load previous vendor bill', 'error');
+    } finally {
+      setLoadingPrevious(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -275,6 +335,20 @@ export const NewVendorBillSheet: React.FC<NewVendorBillSheetProps> = ({
         className="border-0 shadow-[0_8px_30px_rgba(0,0,0,0.1)]"
       >
         <form onSubmit={handleSubmit} className="space-y-4 pb-4">
+          {!editingBill && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={loadingPrevious || saving}
+                onClick={handleSameAsPreviousBill}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border-0 bg-[#EEF0F3] hover:bg-slate-200 text-xs font-semibold text-slate-800 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-50"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-[#0F766E]" />
+                <span>{loadingPrevious ? 'Loading...' : 'Same as previous bill'}</span>
+              </button>
+            </div>
+          )}
+
           {!editingBill ? (
             <div className="relative">
               <div className="flex items-center justify-between mb-1">

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { getErrorMessage, t } from '../../i18n';
 import { Dialog } from '../ui/Dialog';
@@ -28,15 +28,28 @@ export const NewLoanModal: React.FC<NewLoanModalProps> = ({
   const [interestRate, setInterestRate] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const prevOpenRef = useRef(false);
+  const lastEditIdRef = useRef<string | null>(null);
 
   React.useEffect(() => {
-    if (open && loanToEdit) {
+    if (!open) {
+      prevOpenRef.current = false;
+      lastEditIdRef.current = null;
+      return;
+    }
+    const editId = loanToEdit?.id || loanToEdit?.loan_id || null;
+    const isFreshOpen = !prevOpenRef.current || lastEditIdRef.current !== editId;
+    prevOpenRef.current = true;
+    lastEditIdRef.current = editId;
+    if (!isFreshOpen) return;
+
+    if (loanToEdit) {
       setLenderName(loanToEdit.lender_name || '');
       setAmount(String(loanToEdit.amount || ''));
       setLoanDate(loanToEdit.loan_date || new Date().toISOString().split('T')[0]);
       setInterestRate(loanToEdit.interest_rate ? String(loanToEdit.interest_rate) : '');
       setNotes(loanToEdit.notes || '');
-    } else if (open && !loanToEdit) {
+    } else {
       setLenderName('');
       setAmount('');
       setInterestRate('');

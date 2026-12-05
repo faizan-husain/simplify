@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { UserCheck, User } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { Sheet } from '../ui/Sheet';
@@ -52,9 +52,21 @@ export const VendorFormSheet: React.FC<VendorFormSheetProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [duplicateMatches, setDuplicateMatches] = useState<MatchingVendor[]>([]);
   const [isDuplicateModalOpen, setIsDuplicateModalOpen] = useState(false);
+  const prevOpenRef = useRef(false);
+  const lastVendorIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      prevOpenRef.current = false;
+      lastVendorIdRef.current = null;
+      return;
+    }
+    const vId = vendor?.id || null;
+    const isFreshOpen = !prevOpenRef.current || lastVendorIdRef.current !== vId;
+    prevOpenRef.current = true;
+    lastVendorIdRef.current = vId;
+    if (!isFreshOpen) return;
+
     setFormError(null);
     setDuplicateMatches([]);
     setIsDuplicateModalOpen(false);

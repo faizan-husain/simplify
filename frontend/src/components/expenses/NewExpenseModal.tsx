@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import { getErrorMessage, t } from '../../i18n';
 import { Dialog } from '../ui/Dialog';
@@ -44,6 +44,8 @@ export const NewExpenseModal: React.FC<NewExpenseModalProps> = ({
   const [isAddingCategory, setIsAddingCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [savingCategory, setSavingCategory] = useState(false);
+  const prevOpenRef = useRef(false);
+  const lastEditIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -81,9 +83,20 @@ export const NewExpenseModal: React.FC<NewExpenseModalProps> = ({
       });
   }, [open, expenseToEdit]);
 
-  // Pre-fill state when editing expense
+  // Pre-fill state only when opening or switching record (never reset while typing on tab switch)
   useEffect(() => {
-    if (open && expenseToEdit) {
+    if (!open) {
+      prevOpenRef.current = false;
+      lastEditIdRef.current = null;
+      return;
+    }
+    const editId = expenseToEdit?.id || null;
+    const isFreshOpen = !prevOpenRef.current || lastEditIdRef.current !== editId;
+    prevOpenRef.current = true;
+    lastEditIdRef.current = editId;
+    if (!isFreshOpen) return;
+
+    if (expenseToEdit) {
       setSelectedCategoryId(expenseToEdit.category_id || '');
       setAmount(String(expenseToEdit.amount || ''));
       setMode(expenseToEdit.mode || 'CASH');
@@ -92,7 +105,7 @@ export const NewExpenseModal: React.FC<NewExpenseModalProps> = ({
       setPayee(expenseToEdit.payee || '');
       setExpenseDate(expenseToEdit.expense_date || new Date().toISOString().split('T')[0]);
       setNotes(expenseToEdit.notes || '');
-    } else if (open && !expenseToEdit) {
+    } else {
       setAmount('');
       setDescription('');
       setPayee('');
