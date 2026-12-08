@@ -190,23 +190,28 @@ export function useRealtimeSync({ businessId, enabled = true }: RealtimeSyncOpti
       }
     });
 
-    // Network recovery and window focus handler: ensure stale state is updated after reconnection
-    const handleReconnection = () => {
-      if (navigator.onLine) {
-        debouncedInvalidate(['dashboard'], 'dashboard', 50);
-        debouncedInvalidate(['invoices'], 'invoices', 50);
-        debouncedInvalidate(['dues'], 'dues', 50);
-        debouncedInvalidate(['receipts'], 'receipts', 50);
-        debouncedInvalidate(['cash_bank'], 'cash_bank', 50);
-      }
+    // Network recovery and window focus handler: silently sync stale state without rapid focus storms
+    let lastFocusSyncAt = 0;
+    const triggerSilentSync = (force = false) => {
+      if (!navigator.onLine) return;
+      const now = Date.now();
+      if (!force && now - lastFocusSyncAt < 15000) return;
+      lastFocusSyncAt = now;
+      debouncedInvalidate(['dashboard'], 'dashboard', 50);
+      debouncedInvalidate(['invoices'], 'invoices', 50);
+      debouncedInvalidate(['dues'], 'dues', 50);
+      debouncedInvalidate(['receipts'], 'receipts', 50);
+      debouncedInvalidate(['cash_bank'], 'cash_bank', 50);
     };
+    const handleOnline = () => triggerSilentSync(true);
+    const handleFocus = () => triggerSilentSync(false);
 
-    window.addEventListener('online', handleReconnection);
-    window.addEventListener('focus', handleReconnection);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('focus', handleFocus);
 
     return () => {
-      window.removeEventListener('online', handleReconnection);
-      window.removeEventListener('focus', handleReconnection);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('focus', handleFocus);
       supabase.removeChannel(channel);
 
       // Clear any pending debounces on unmount

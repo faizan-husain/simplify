@@ -83,8 +83,10 @@ export const JobsPage: React.FC = () => {
     loadJobTypes();
   }, []);
 
-  const loadJobs = async () => {
-    setLoading(true);
+  const hasLoadedJobsRef = React.useRef(false);
+
+  const loadJobs = async (silent = false) => {
+    if (!silent && !hasLoadedJobsRef.current) setLoading(true);
     try {
       const { data, error } = await supabase.rpc('list_jobs', {
         p_tab: activeTab,
@@ -98,6 +100,7 @@ export const JobsPage: React.FC = () => {
       if (error) throw error;
 
       if (data) {
+        hasLoadedJobsRef.current = true;
         setJobs(data.jobs || []);
         if (data.tab_counts) {
           setTabCounts(data.tab_counts);
@@ -117,10 +120,10 @@ export const JobsPage: React.FC = () => {
     return () => clearTimeout(timer);
   }, [activeTab, search, selectedServiceId, sortOrder]);
 
-  // Live auto-refresh when services are updated by admin, cross-tab broadcast, or window gains focus
+  // Live auto-refresh silently without flashing skeleton when returning to tab or updating jobs
   useEffect(() => {
     const handleRefresh = () => {
-      loadJobs();
+      loadJobs(true);
       loadJobTypes();
     };
 

@@ -172,9 +172,9 @@ export const DashboardPage: React.FC = () => {
     }
   }, [fyLabel]);
 
-  const loadDashboard = async (isManualRefresh = false) => {
+  const loadDashboard = async (isManualRefresh = false, silent = false) => {
     if (isManualRefresh) setRefreshing(true);
-    else setLoading(true);
+    else if (!silent && !data && !staffData) setLoading(true);
 
     try {
       // 1. If Staff role, load strictly scoped staff dashboard RPC (no business P&L numbers)
@@ -317,10 +317,10 @@ export const DashboardPage: React.FC = () => {
     loadDashboard();
   }, [period]);
 
-  // Enterprise Multi-Device Realtime sync: automatically refresh metrics on remote device changes
+  // Enterprise Multi-Device Realtime sync: silently refresh metrics without flashing skeletons
   useEffect(() => {
     const handleSync = () => {
-      loadDashboard();
+      loadDashboard(false, true);
     };
     window.addEventListener('simplify:sync', handleSync);
     return () => window.removeEventListener('simplify:sync', handleSync);

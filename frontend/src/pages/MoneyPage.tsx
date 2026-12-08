@@ -290,8 +290,8 @@ export const MoneyPage: React.FC = () => {
   }, [expenses]);
 
   // Fetch dues
-  const fetchDues = async () => {
-    setLoadingDues(true);
+  const fetchDues = async (silent = false) => {
+    if (!silent) setLoadingDues(true);
     try {
       const { data, error } = await supabase.rpc('dues_list', {
         p_filter: duesFilter,
@@ -319,8 +319,8 @@ export const MoneyPage: React.FC = () => {
   };
 
   // Fetch receipts with customer resolution & allocations
-  const fetchReceipts = async () => {
-    setLoadingReceipts(true);
+  const fetchReceipts = async (silent = false) => {
+    if (!silent) setLoadingReceipts(true);
     try {
       // 1. Try receipts_list RPC with full customer resolution & allocations
       const { data, error } = await supabase.rpc('receipts_list', {
@@ -426,8 +426,8 @@ export const MoneyPage: React.FC = () => {
   }, [receipts, modeFilter, receiptsSearch]);
 
   // Fetch payments, vendor bills & vendor outstanding summary
-  const fetchPayments = async () => {
-    setLoadingPayments(true);
+  const fetchPayments = async (silent = false) => {
+    if (!silent) setLoadingPayments(true);
     try {
       const payQuery = supabase
         .from('payments')
@@ -498,8 +498,8 @@ export const MoneyPage: React.FC = () => {
   };
 
   // Fetch expenses
-  const fetchExpenses = async () => {
-    setLoadingExpenses(true);
+  const fetchExpenses = async (silent = false) => {
+    if (!silent) setLoadingExpenses(true);
     try {
       let query = supabase
         .from('expenses')
@@ -524,8 +524,8 @@ export const MoneyPage: React.FC = () => {
   };
 
   // Fetch loans
-  const fetchLoans = async () => {
-    setLoadingLoans(true);
+  const fetchLoans = async (silent = false) => {
+    if (!silent) setLoadingLoans(true);
     try {
       const { data, error } = await supabase.rpc('loans_summary');
       if (error) throw error;
@@ -545,14 +545,14 @@ export const MoneyPage: React.FC = () => {
     else if (activeTab === 'loans') fetchLoans();
   }, [activeTab, duesFilter]);
 
-  // Enterprise Multi-Device Realtime sync: automatically refresh active financial tab on remote device changes
+  // Enterprise Multi-Device Realtime sync: silently refresh active financial tab without skeleton flash
   useEffect(() => {
     const handleSync = () => {
-      if (activeTab === 'dues') fetchDues();
-      else if (activeTab === 'receipts') fetchReceipts();
-      else if (activeTab === 'payments') fetchPayments();
-      else if (activeTab === 'expenses') fetchExpenses();
-      else if (activeTab === 'loans') fetchLoans();
+      if (activeTab === 'dues') fetchDues(true);
+      else if (activeTab === 'receipts') fetchReceipts(true);
+      else if (activeTab === 'payments') fetchPayments(true);
+      else if (activeTab === 'expenses') fetchExpenses(true);
+      else if (activeTab === 'loans') fetchLoans(true);
     };
     window.addEventListener('simplify:sync', handleSync);
     return () => window.removeEventListener('simplify:sync', handleSync);

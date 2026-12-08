@@ -125,8 +125,8 @@ export const CustomersPage: React.FC = () => {
     }
   };
 
-  const fetchCustomers = async () => {
-    setLoading(true);
+  const fetchCustomers = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       let query = supabase
         .from('customers')
@@ -153,12 +153,12 @@ export const CustomersPage: React.FC = () => {
     fetchDuesData();
   }, [filterType]);
 
-  // Enterprise Multi-Device Realtime sync: automatically refresh customer and dues data on remote device changes
+  // Enterprise Multi-Device Realtime sync: silently refresh customer and dues data without flash
   useEffect(() => {
     const handleSync = (e: any) => {
       const table = e.detail?.table;
       if (!table || table === 'customers' || table === 'invoices' || table === 'receipts') {
-        fetchCustomers();
+        fetchCustomers(true);
         fetchDuesData();
       }
     };

@@ -145,8 +145,8 @@ export const BillsPage: React.FC = () => {
     );
   };
 
-  const fetchInvoices = async () => {
-    setLoading(true);
+  const fetchInvoices = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       let query = supabase
         .from('invoices')
@@ -180,12 +180,12 @@ export const BillsPage: React.FC = () => {
     fetchInvoices();
   }, [filter, isStaff, member?.id]);
 
-  // Enterprise Multi-Device Realtime sync: automatically refresh bill list on remote device changes
+  // Enterprise Multi-Device Realtime sync: silently refresh bill list without skeleton flash
   useEffect(() => {
     const handleSync = (e: any) => {
       const table = e.detail?.table;
       if (!table || table === 'invoices' || table === 'receipts') {
-        fetchInvoices();
+        fetchInvoices(true);
       }
     };
     window.addEventListener('simplify:sync', handleSync);
