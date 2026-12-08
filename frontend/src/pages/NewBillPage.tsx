@@ -12,6 +12,7 @@ import { useAuth } from '../context/AuthContext';
 import { QRCodeSVG } from 'qrcode.react';
 import { BillDetailModal } from '../components/bills/BillDetailModal';
 import { AddNewCustomerModal } from '../components/bills/AddNewCustomerModal';
+import { ServiceSearchInput } from '../components/bills/ServiceSearchInput';
 import { ReceivePaymentSheet } from '../components/receipts/ReceivePaymentSheet';
 import { ReceiptDetailModal } from '../components/receipts/ReceiptDetailModal';
 import { useKeyboardShortcuts } from '../context/KeyboardShortcutContext';
@@ -67,7 +68,7 @@ export const NewBillPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const editInvoiceId = params.id || searchParams.get('edit') || null;
 
-  const { business } = useAuth();
+  const { business, role, refreshProfile } = useAuth();
   const { showToast } = useToast();
   const jobsScrollRef = useRef<HTMLDivElement>(null);
 
@@ -655,15 +656,45 @@ export const NewBillPage: React.FC = () => {
       setItems((prev) => [...prev, newItem]);
     }
 
-    // Auto-focus new item description field
+    // Auto-focus description when blank row added, or Qty when Frequent service pill clicked
     setTimeout(() => {
-      const el = document.getElementById(`item-desc-${newItemId}`);
+      const isMob = typeof window !== 'undefined' && window.innerWidth < 640;
+      const prefix = service ? (isMob ? 'item-qty-mob-' : 'item-qty-') : (isMob ? 'item-desc-mob-' : 'item-desc-');
+      const el = document.getElementById(`${prefix}${newItemId}`);
       if (el) el.focus();
     }, 60);
   };
 
   const handleUpdateItem = (id: string, updates: Partial<BillItemState>) => {
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...updates } : it)));
+  };
+
+  const handleServiceTextChange = (itemId: string, val: string, currentRate: string) => {
+    const matched = services.find(
+      (s) => s.name.toLowerCase().trim() === val.toLowerCase().trim()
+    );
+    if (matched) {
+      handleUpdateItem(itemId, {
+        description: matched.name,
+        service_id: matched.id,
+        rate: matched.default_rate ? String(matched.default_rate) : currentRate,
+        create_job: !!matched.is_job_type,
+      });
+    } else {
+      handleUpdateItem(itemId, {
+        description: val,
+        service_id: null,
+      });
+    }
+  };
+
+  const handleSelectServiceItem = (itemId: string, srv: Service, currentRate: string) => {
+    handleUpdateItem(itemId, {
+      description: srv.name,
+      service_id: srv.id,
+      rate: srv.default_rate ? String(srv.default_rate) : currentRate,
+      create_job: !!srv.is_job_type,
+    });
   };
 
   const handlePreventExtraDecimals = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -774,6 +805,16 @@ export const NewBillPage: React.FC = () => {
 
       setSaving(true);
       try {
+        // Ensure Job Management is enabled if this bill creates a tracked job
+        if (hasJob && business && !business.job_management_enabled && role === 'OWNER') {
+          const { error: bizErr } = await supabase.rpc('update_business', {
+            payload: { job_management_enabled: true },
+          });
+          if (!bizErr) {
+            void refreshProfile();
+          }
+        }
+
         // Ensure every job item has a valid service_id in the database so RPC never fails
         const mappedItems = await Promise.all(
           validItems.map(async (it) => {
@@ -1446,45 +1487,18 @@ export const NewBillPage: React.FC = () => {
                       <div className="sm:hidden flex flex-col gap-2.5">
                         {/* Mobile Row 1: Item / Service input + Delete button */}
                         <div className="flex items-center gap-2">
-                          <div className="flex-1 relative flex items-center">
-                            {isJob && (
-                              <Briefcase className="w-4 h-4 text-[#0F766E] absolute left-3 pointer-events-none shrink-0" />
-                            )}
-                            <input
-                              id={`item-desc-mob-${item.id}`}
-                              type="text"
-                              list={`service-list-${item.id}`}
-                              placeholder={isJob ? 'Select Job Service (Required) *' : 'Service or item name'}
+                          <div className="flex-1 min-w-0">
+                            <ServiceSearchInput
+                              inputId={`item-desc-mob-${item.id}`}
                               value={item.description}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  document.getElementById(`item-qty-mob-${item.id}`)?.focus();
-                                }
-                              }}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                const matched = services.find(
-                                  (s) => s.name.toLowerCase() === val.toLowerCase()
-                                );
-                                if (matched) {
-                                  handleUpdateItem(item.id, {
-                                    description: matched.name,
-                                    service_id: matched.id,
-                                    rate: matched.default_rate
-                                      ? String(matched.default_rate)
-                                      : item.rate,
-                                    create_job: !!matched.is_job_type,
-                                  });
-                                } else {
-                                  handleUpdateItem(item.id, { description: val });
-                                }
-                              }}
-                              className={`w-full h-10 ${isJob ? 'pl-9' : 'pl-3'} pr-3 rounded-xl border bg-white text-[13.5px] font-medium text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none transition-colors shadow-2xs ${
-                                isJobServiceMissing
-                                  ? 'border-[#0F766E]/40 focus:border-[#0F766E]'
-                                  : 'border-[#E2E8F0] focus:border-[#0F766E]'
-                              }`}
+                              services={services}
+                              isJob={isJob}
+                              hasError={isJobServiceMissing}
+                              compact
+                              placeholder={isJob ? 'Select Job Service (Required) *' : 'Type service or item...'}
+                              onTextChange={(val) => handleServiceTextChange(item.id, val, item.rate)}
+                              onSelectService={(srv) => handleSelectServiceItem(item.id, srv, item.rate)}
+                              onAdvanceFocus={() => document.getElementById(`item-qty-mob-${item.id}`)?.focus()}
                             />
                           </div>
                           {items.length > 1 && (
@@ -1573,54 +1587,17 @@ export const NewBillPage: React.FC = () => {
                       <div className="hidden sm:grid grid-cols-12 gap-3 items-start">
                         {/* Item Service Input */}
                         <div className="col-span-6 sm:col-span-5 relative">
-                          <div className="relative flex items-center">
-                            {isJob && (
-                              <Briefcase className="w-4 h-4 text-[#0F766E] absolute left-3.5 pointer-events-none shrink-0" />
-                            )}
-                            <input
-                              id={`item-desc-${item.id}`}
-                              type="text"
-                              list={`service-list-${item.id}`}
-                              placeholder={isJob ? 'Select Job Service (Required) *' : 'Service or item name'}
-                              value={item.description}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  document.getElementById(`item-qty-${item.id}`)?.focus();
-                                }
-                              }}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                const matched = services.find(
-                                  (s) => s.name.toLowerCase() === val.toLowerCase()
-                                );
-                                if (matched) {
-                                  handleUpdateItem(item.id, {
-                                    description: matched.name,
-                                    service_id: matched.id,
-                                    rate: matched.default_rate
-                                      ? String(matched.default_rate)
-                                      : item.rate,
-                                    create_job: !!matched.is_job_type,
-                                  });
-                                } else {
-                                  handleUpdateItem(item.id, { description: val });
-                                }
-                              }}
-                              className={`w-full h-11 ${isJob ? 'pl-10' : 'pl-3.5'} pr-3.5 rounded-xl border bg-white text-[14px] font-medium text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none transition-colors shadow-2xs ${
-                                isJobServiceMissing
-                                  ? 'border-[#0F766E]/40 focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/15'
-                                  : 'border-[#E2E8F0] focus:border-[#0F766E] focus:ring-1 focus:ring-[#0F766E]/20'
-                              }`}
-                            />
-                            <datalist id={`service-list-${item.id}`}>
-                              {services.map((s) => (
-                                <option key={s.id} value={s.name}>
-                                  {s.is_job_type ? '[Job]' : '[Item]'} ₹{s.default_rate || 0}
-                                </option>
-                              ))}
-                            </datalist>
-                          </div>
+                          <ServiceSearchInput
+                            inputId={`item-desc-${item.id}`}
+                            value={item.description}
+                            services={services}
+                            isJob={isJob}
+                            hasError={isJobServiceMissing}
+                            placeholder={isJob ? 'Select Job Service (Required) *' : 'Type service or item...'}
+                            onTextChange={(val) => handleServiceTextChange(item.id, val, item.rate)}
+                            onSelectService={(srv) => handleSelectServiceItem(item.id, srv, item.rate)}
+                            onAdvanceFocus={() => document.getElementById(`item-qty-${item.id}`)?.focus()}
+                          />
                         </div>
 
                         {/* Qty Input */}
