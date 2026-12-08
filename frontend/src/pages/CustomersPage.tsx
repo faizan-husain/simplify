@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { clsx } from 'clsx';
 import { supabase } from '../lib/supabase';
+import { getPageCache, pageCacheKey, setPageCache } from '../lib/pageCache';
 import { normaliseMobile, formatMobileDisplay, isValidIndianMobile } from '../lib/auth';
 import { t, getErrorMessage } from '../i18n';
 import { formatConcurrencyError } from '../lib/idempotency';
@@ -26,13 +27,24 @@ type Customer = Database['public']['Tables']['customers']['Row'];
 
 export const CustomersPage: React.FC = () => {
   const { showToast } = useToast();
-  const { role } = useAuth();
+  const { role, business } = useAuth();
   const isStaff = role === 'STAFF';
 
-  const [customers, setCustomers] = useState<Customer[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState<'ALL' | 'WITH_DUE' | 'REGULAR' | 'WALK_IN'>('ALL');
+  const initialCustomersKey = pageCacheKey(business?.id, 'customers', filterType);
+  const initialCustomers = getPageCache<Customer[]>(initialCustomersKey);
+  const initialDuesMap = getPageCache<{
+    [customerId: string]: {
+      totalDue: number;
+      isOverdue: boolean;
+      unpaidBillsCount: number;
+      overdueAmount: number;
+    };
+  }>(pageCacheKey(business?.id, 'customers_dues'));
+
+  const [customers, setCustomers] = useState<Customer[]>(initialCustomers ?? []);
+  const [loading, setLoading] = useState(!initialCustomers);
+  const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<'DUE_DESC' | 'NAME_ASC' | 'NAME_DESC'>('NAME_ASC');
 
   // Customer dues map: { [customerId: string]: { totalDue, isOverdue, unpaidBillsCount, overdueAmount } }
@@ -43,7 +55,7 @@ export const CustomersPage: React.FC = () => {
       unpaidBillsCount: number;
       overdueAmount: number;
     };
-  }>({});
+  }>(initialDuesMap ?? {});
 
   // Receipt detail view state after payment
   const [selectedReceiptDetailId, setSelectedReceiptDetailId] = useState<string | null>(null);
@@ -118,6 +130,7 @@ export const CustomersPage: React.FC = () => {
           }
         });
 
+        setPageCache(pageCacheKey(business?.id, 'customers_dues'), duesMap);
         setCustomerDuesMap(duesMap);
       }
     } catch (err) {
@@ -126,7 +139,12 @@ export const CustomersPage: React.FC = () => {
   };
 
   const fetchCustomers = async (silent = false) => {
-    if (!silent) setLoading(true);
+    const cacheKey = pageCacheKey(business?.id, 'customers', filterType);
+    const cached = getPageCache<Customer[]>(cacheKey);
+    if (cached) {
+      setCustomers(cached);
+    }
+    if (!silent && !cached) setLoading(true);
     try {
       let query = supabase
         .from('customers')
@@ -140,7 +158,9 @@ export const CustomersPage: React.FC = () => {
 
       const { data, error } = await query;
       if (error) throw error;
-      setCustomers((data as Customer[]) || []);
+      const next = (data as Customer[]) || [];
+      setPageCache(cacheKey, next);
+      setCustomers(next);
     } catch (err: any) {
       showToast(getErrorMessage(err.message), 'error');
     } finally {
@@ -149,9 +169,10 @@ export const CustomersPage: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchCustomers();
+    const cacheKey = pageCacheKey(business?.id, 'customers', filterType);
+    fetchCustomers(Boolean(getPageCache(cacheKey)));
     fetchDuesData();
-  }, [filterType]);
+  }, [filterType, business?.id]);
 
   // Enterprise Multi-Device Realtime sync: silently refresh customer and dues data without flash
   useEffect(() => {

@@ -11,8 +11,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { getPageCache, pageCacheKey, setPageCache } from '../lib/pageCache';
 import { formatINR } from '../lib/money';
 import { formatMobileDisplay } from '../lib/phone';
+import { useAuth } from '../context/AuthContext';
 import { getErrorMessage, t } from '../i18n';
 import { Input } from '../components/ui/Input';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
@@ -37,10 +39,14 @@ interface VendorRow extends VendorRecord {
 
 export const VendorsPage: React.FC = () => {
   const { showToast } = useToast();
+  const { business } = useAuth();
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const [vendors, setVendors] = useState<VendorRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const vendorsCacheKey = pageCacheKey(business?.id, 'vendors');
+  const initialVendors = getPageCache<VendorRow[]>(vendorsCacheKey);
+
+  const [vendors, setVendors] = useState<VendorRow[]>(initialVendors ?? []);
+  const [loading, setLoading] = useState(!initialVendors);
 
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState<'ALL' | 'WITH_DUE' | 'REGULAR' | 'WALK_IN'>('ALL');
@@ -55,12 +61,19 @@ export const VendorsPage: React.FC = () => {
   const [payVendor, setPayVendor] = useState<VendorRow | null>(null);
   const [isPaySheetOpen, setIsPaySheetOpen] = useState(false);
 
-  const fetchVendors = async () => {
-    setLoading(true);
+  const fetchVendors = async (silent = false) => {
+    const cacheKey = pageCacheKey(business?.id, 'vendors');
+    const cached = getPageCache<VendorRow[]>(cacheKey);
+    if (cached && !silent) {
+      setVendors(cached);
+    }
+    if (!silent && !cached) setLoading(true);
     try {
       const { data, error } = await supabase.rpc('vendor_outstanding_summary');
       if (error) throw error;
-      setVendors(Array.isArray(data) ? (data as any[]) : []);
+      const next = Array.isArray(data) ? (data as any[]) : [];
+      setPageCache(cacheKey, next);
+      setVendors(next);
     } catch (err: any) {
       showToast(getErrorMessage(err.message), 'error');
     } finally {
@@ -69,8 +82,8 @@ export const VendorsPage: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchVendors();
-  }, []);
+    fetchVendors(Boolean(getPageCache(pageCacheKey(business?.id, 'vendors'))));
+  }, [business?.id]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

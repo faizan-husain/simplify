@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import { getPageCache, pageCacheKey, setPageCache } from '../lib/pageCache';
 import { formatINR } from '../lib/money';
 import { formatDate } from '../lib/dates';
 import { getWhatsAppUrl } from '../lib/auth';
@@ -177,8 +178,15 @@ export const MoneyPage: React.FC = () => {
   const [payInitialMode, setPayInitialMode] = useState<'BILL_PAYMENT' | 'ADVANCE' | 'APPLY_ADVANCE'>('BILL_PAYMENT');
   const [paymentsSubView, setPaymentsSubView] = useState<'BILLS' | 'HISTORY' | 'OUTSTANDING'>('BILLS');
   const [billStatusFilter, setBillStatusFilter] = useState<'ALL' | 'UNPAID' | 'PARTIAL' | 'PAID' | 'OVERDUE' | 'CANCELLED'>('ALL');
-  const [vendorBills, setVendorBills] = useState<any[]>([]);
-  const [vendorOutstandingList, setVendorOutstandingList] = useState<any[]>([]);
+  const initialPaymentsCache = getPageCache<{
+    payments: Payment[];
+    vendorBills: any[];
+    vendorOutstandingList: any[];
+  }>(pageCacheKey(business?.id, 'money_payments'));
+  const [vendorBills, setVendorBills] = useState<any[]>(initialPaymentsCache?.vendorBills ?? []);
+  const [vendorOutstandingList, setVendorOutstandingList] = useState<any[]>(
+    initialPaymentsCache?.vendorOutstandingList ?? []
+  );
   const [cancelBillTarget, setCancelBillTarget] = useState<any | null>(null);
   const [cancelBillReason, setCancelBillReason] = useState('');
   const [cancellingBill, setCancellingBill] = useState(false);
@@ -201,22 +209,28 @@ export const MoneyPage: React.FC = () => {
   } | undefined>(undefined);
 
   // Dues state
-  const [duesSummary, setDuesSummary] = useState<DuesSummary>({
-    total_outstanding: 0,
-    total_overdue: 0,
-    total_bills_due: 0,
-    customer_count: 0,
-  });
-  const [customerDues, setCustomerDues] = useState<CustomerDueItem[]>([]);
   const [duesFilter, setDuesFilter] = useState<'ALL' | 'OVERDUE' | 'REGULAR' | 'WALK_IN'>('ALL');
+  const initialDuesCache = getPageCache<{ summary: DuesSummary; customers: CustomerDueItem[] }>(
+    pageCacheKey(business?.id, 'money_dues', duesFilter)
+  );
+  const [duesSummary, setDuesSummary] = useState<DuesSummary>(
+    initialDuesCache?.summary ?? {
+      total_outstanding: 0,
+      total_overdue: 0,
+      total_bills_due: 0,
+      customer_count: 0,
+    }
+  );
+  const [customerDues, setCustomerDues] = useState<CustomerDueItem[]>(initialDuesCache?.customers ?? []);
   const [duesSearch, setDuesSearch] = useState('');
-  const [loadingDues, setLoadingDues] = useState(true);
+  const [loadingDues, setLoadingDues] = useState(!initialDuesCache);
   const [expandedCustomers, setExpandedCustomers] = useState<{ [id: string]: boolean }>({});
 
   // Receipts state
-  const [receipts, setReceipts] = useState<Receipt[]>([]);
+  const initialReceiptsCache = getPageCache<Receipt[]>(pageCacheKey(business?.id, 'money_receipts'));
+  const [receipts, setReceipts] = useState<Receipt[]>(initialReceiptsCache ?? []);
   const [receiptsSearch, setReceiptsSearch] = useState('');
-  const [loadingReceipts, setLoadingReceipts] = useState(true);
+  const [loadingReceipts, setLoadingReceipts] = useState(!initialReceiptsCache);
   const [deletingReceiptId, setDeletingReceiptId] = useState<string | null>(null);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -239,18 +253,20 @@ export const MoneyPage: React.FC = () => {
   const [deletingRepayment, setDeletingRepayment] = useState(false);
 
   // Payments state
-  const [payments, setPayments] = useState<Payment[]>([]);
+  const [payments, setPayments] = useState<Payment[]>(initialPaymentsCache?.payments ?? []);
   const [paymentsSearch, setPaymentsSearch] = useState('');
-  const [loadingPayments, setLoadingPayments] = useState(true);
+  const [loadingPayments, setLoadingPayments] = useState(!initialPaymentsCache);
 
   // Expenses state
-  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const initialExpensesCache = getPageCache<Expense[]>(pageCacheKey(business?.id, 'money_expenses'));
+  const [expenses, setExpenses] = useState<Expense[]>(initialExpensesCache ?? []);
   const [expensesSearch, setExpensesSearch] = useState('');
-  const [loadingExpenses, setLoadingExpenses] = useState(true);
+  const [loadingExpenses, setLoadingExpenses] = useState(!initialExpensesCache);
 
   // Loans state
-  const [loansData, setLoansData] = useState<LoanSummaryData | null>(null);
-  const [loadingLoans, setLoadingLoans] = useState(true);
+  const initialLoansCache = getPageCache<LoanSummaryData>(pageCacheKey(business?.id, 'money_loans'));
+  const [loansData, setLoansData] = useState<LoanSummaryData | null>(initialLoansCache ?? null);
+  const [loadingLoans, setLoadingLoans] = useState(!initialLoansCache);
   const [expandedLoans, setExpandedLoans] = useState<{ [id: string]: boolean }>({});
 
   // Mode filter for Receipts, Payments, Expenses (All vs Bank/UPI vs Cash)
@@ -291,7 +307,15 @@ export const MoneyPage: React.FC = () => {
 
   // Fetch dues
   const fetchDues = async (silent = false) => {
-    if (!silent) setLoadingDues(true);
+    const cacheKey = pageCacheKey(business?.id, 'money_dues', duesFilter);
+    const cached = !duesSearch.trim()
+      ? getPageCache<{ summary: DuesSummary; customers: CustomerDueItem[] }>(cacheKey)
+      : undefined;
+    if (cached) {
+      setDuesSummary(cached.summary);
+      setCustomerDues(cached.customers);
+    }
+    if (!silent && !cached) setLoadingDues(true);
     try {
       const { data, error } = await supabase.rpc('dues_list', {
         p_filter: duesFilter,
@@ -302,15 +326,18 @@ export const MoneyPage: React.FC = () => {
 
       if (error) throw error;
       const res = data as any;
-      setDuesSummary(
-        res.summary || {
-          total_outstanding: 0,
-          total_overdue: 0,
-          total_bills_due: 0,
-          customer_count: 0,
-        }
-      );
-      setCustomerDues(res.customers || []);
+      const nextSummary = res.summary || {
+        total_outstanding: 0,
+        total_overdue: 0,
+        total_bills_due: 0,
+        customer_count: 0,
+      };
+      const nextCustomers = res.customers || [];
+      if (!duesSearch.trim()) {
+        setPageCache(cacheKey, { summary: nextSummary, customers: nextCustomers });
+      }
+      setDuesSummary(nextSummary);
+      setCustomerDues(nextCustomers);
     } catch (err: any) {
       showToast(getErrorMessage(err.message), 'error');
     } finally {
@@ -320,7 +347,12 @@ export const MoneyPage: React.FC = () => {
 
   // Fetch receipts with customer resolution & allocations
   const fetchReceipts = async (silent = false) => {
-    if (!silent) setLoadingReceipts(true);
+    const cacheKey = pageCacheKey(business?.id, 'money_receipts');
+    const cached = !receiptsSearch.trim() ? getPageCache<Receipt[]>(cacheKey) : undefined;
+    if (cached) {
+      setReceipts(cached);
+    }
+    if (!silent && !cached) setLoadingReceipts(true);
     try {
       // 1. Try receipts_list RPC with full customer resolution & allocations
       const { data, error } = await supabase.rpc('receipts_list', {
@@ -331,7 +363,11 @@ export const MoneyPage: React.FC = () => {
       });
 
       if (!error && Array.isArray(data)) {
-        setReceipts(data as Receipt[]);
+        const next = data as Receipt[];
+        if (!receiptsSearch.trim() && modeFilter === 'ALL') {
+          setPageCache(cacheKey, next);
+        }
+        setReceipts(next);
       } else {
         // Fallback to table query
         let query = supabase
@@ -350,7 +386,11 @@ export const MoneyPage: React.FC = () => {
 
         const { data: fbData, error: fbErr } = await query;
         if (fbErr) throw fbErr;
-        setReceipts((fbData as Receipt[]) || []);
+        const nextFb = (fbData as Receipt[]) || [];
+        if (!receiptsSearch.trim()) {
+          setPageCache(cacheKey, nextFb);
+        }
+        setReceipts(nextFb);
       }
     } catch (err: any) {
       showToast(getErrorMessage(err.message), 'error');
@@ -427,7 +467,18 @@ export const MoneyPage: React.FC = () => {
 
   // Fetch payments, vendor bills & vendor outstanding summary
   const fetchPayments = async (silent = false) => {
-    if (!silent) setLoadingPayments(true);
+    const cacheKey = pageCacheKey(business?.id, 'money_payments');
+    const cached = getPageCache<{
+      payments: Payment[];
+      vendorBills: any[];
+      vendorOutstandingList: any[];
+    }>(cacheKey);
+    if (cached) {
+      setPayments(cached.payments);
+      setVendorBills(cached.vendorBills);
+      setVendorOutstandingList(cached.vendorOutstandingList);
+    }
+    if (!silent && !cached) setLoadingPayments(true);
     try {
       const payQuery = supabase
         .from('payments')
@@ -457,9 +508,17 @@ export const MoneyPage: React.FC = () => {
       if (billErr) throw billErr;
       if (outErr) throw outErr;
 
-      setPayments((payData as any) || []);
-      setVendorBills((billData as any) || []);
-      setVendorOutstandingList(Array.isArray(outData) ? (outData as any[]) : []);
+      const nextPayments = (payData as any) || [];
+      const nextVendorBills = (billData as any) || [];
+      const nextOutstanding = Array.isArray(outData) ? (outData as any[]) : [];
+      setPageCache(cacheKey, {
+        payments: nextPayments,
+        vendorBills: nextVendorBills,
+        vendorOutstandingList: nextOutstanding,
+      });
+      setPayments(nextPayments);
+      setVendorBills(nextVendorBills);
+      setVendorOutstandingList(nextOutstanding);
     } catch (err: any) {
       showToast(getErrorMessage(err.message), 'error');
     } finally {
@@ -499,7 +558,12 @@ export const MoneyPage: React.FC = () => {
 
   // Fetch expenses
   const fetchExpenses = async (silent = false) => {
-    if (!silent) setLoadingExpenses(true);
+    const cacheKey = pageCacheKey(business?.id, 'money_expenses');
+    const cached = !expensesSearch.trim() ? getPageCache<Expense[]>(cacheKey) : undefined;
+    if (cached) {
+      setExpenses(cached);
+    }
+    if (!silent && !cached) setLoadingExpenses(true);
     try {
       let query = supabase
         .from('expenses')
@@ -515,7 +579,11 @@ export const MoneyPage: React.FC = () => {
 
       const { data, error } = await query;
       if (error) throw error;
-      setExpenses((data as any) || []);
+      const next = (data as any) || [];
+      if (!expensesSearch.trim()) {
+        setPageCache(cacheKey, next);
+      }
+      setExpenses(next);
     } catch (err: any) {
       showToast(getErrorMessage(err.message), 'error');
     } finally {
@@ -525,11 +593,18 @@ export const MoneyPage: React.FC = () => {
 
   // Fetch loans
   const fetchLoans = async (silent = false) => {
-    if (!silent) setLoadingLoans(true);
+    const cacheKey = pageCacheKey(business?.id, 'money_loans');
+    const cached = getPageCache<LoanSummaryData>(cacheKey);
+    if (cached) {
+      setLoansData(cached);
+    }
+    if (!silent && !cached) setLoadingLoans(true);
     try {
       const { data, error } = await supabase.rpc('loans_summary');
       if (error) throw error;
-      setLoansData(data as any);
+      const next = data as any;
+      setPageCache(cacheKey, next);
+      setLoansData(next);
     } catch (err: any) {
       showToast(getErrorMessage(err.message), 'error');
     } finally {
@@ -538,12 +613,12 @@ export const MoneyPage: React.FC = () => {
   };
 
   useEffect(() => {
-    if (activeTab === 'dues') fetchDues();
-    else if (activeTab === 'receipts') fetchReceipts();
-    else if (activeTab === 'payments') fetchPayments();
-    else if (activeTab === 'expenses') fetchExpenses();
-    else if (activeTab === 'loans') fetchLoans();
-  }, [activeTab, duesFilter]);
+    if (activeTab === 'dues') fetchDues(Boolean(getPageCache(pageCacheKey(business?.id, 'money_dues', duesFilter))));
+    else if (activeTab === 'receipts') fetchReceipts(Boolean(getPageCache(pageCacheKey(business?.id, 'money_receipts'))));
+    else if (activeTab === 'payments') fetchPayments(Boolean(getPageCache(pageCacheKey(business?.id, 'money_payments'))));
+    else if (activeTab === 'expenses') fetchExpenses(Boolean(getPageCache(pageCacheKey(business?.id, 'money_expenses'))));
+    else if (activeTab === 'loans') fetchLoans(Boolean(getPageCache(pageCacheKey(business?.id, 'money_loans'))));
+  }, [activeTab, duesFilter, business?.id]);
 
   // Enterprise Multi-Device Realtime sync: silently refresh active financial tab without skeleton flash
   useEffect(() => {

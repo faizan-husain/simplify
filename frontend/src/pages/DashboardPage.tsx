@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import { getPageCache, pageCacheKey, setPageCache } from '../lib/pageCache';
 import { formatINR } from '../lib/money';
 import { formatDate, getFYLabel } from '../lib/dates';
 import { getErrorMessage } from '../i18n';
@@ -88,18 +89,30 @@ export const DashboardPage: React.FC = () => {
   const isStaff = role === 'STAFF';
   const { showToast } = useToast();
 
-  const [loading, setLoading] = useState(true);
+  type TimePeriod = 'TODAY' | 'THIS_MONTH' | 'THIS_YEAR';
+  const [period, setPeriod] = useState<TimePeriod>('THIS_MONTH');
+
+  const initialDashKey = pageCacheKey(
+    business?.id,
+    'dashboard',
+    isStaff ? `staff:${period}` : 'owner'
+  );
+  const initialDashCache = getPageCache<any>(initialDashKey);
+
+  const [loading, setLoading] = useState(
+    !(isStaff ? initialDashCache?.staffData : initialDashCache?.data)
+  );
   const [refreshing, setRefreshing] = useState(false);
-  const [data, setData] = useState<any>(null);
-  const [staffData, setStaffData] = useState<any>(null);
-  const [cashBankData, setCashBankData] = useState<any>(null);
-  const [urgentJobs, setUrgentJobs] = useState<any[]>([]);
-  const [jobTabCounts, setJobTabCounts] = useState<any>(null);
-  const [openInvoices, setOpenInvoices] = useState<any[]>([]);
-  const [monthInvoices, setMonthInvoices] = useState<any[]>([]);
-  const [configuredServices, setConfiguredServices] = useState<any[]>([]);
-  const [duesSummary, setDuesSummary] = useState<any>(null);
-  const [recentInvoices, setRecentInvoices] = useState<any[]>([]);
+  const [data, setData] = useState<any>(initialDashCache?.data ?? null);
+  const [staffData, setStaffData] = useState<any>(initialDashCache?.staffData ?? null);
+  const [cashBankData, setCashBankData] = useState<any>(initialDashCache?.cashBankData ?? null);
+  const [urgentJobs, setUrgentJobs] = useState<any[]>(initialDashCache?.urgentJobs ?? []);
+  const [jobTabCounts, setJobTabCounts] = useState<any>(initialDashCache?.jobTabCounts ?? null);
+  const [openInvoices, setOpenInvoices] = useState<any[]>(initialDashCache?.openInvoices ?? []);
+  const [monthInvoices, setMonthInvoices] = useState<any[]>(initialDashCache?.monthInvoices ?? []);
+  const [configuredServices, setConfiguredServices] = useState<any[]>(initialDashCache?.configuredServices ?? []);
+  const [duesSummary, setDuesSummary] = useState<any>(initialDashCache?.duesSummary ?? null);
+  const [recentInvoices, setRecentInvoices] = useState<any[]>(initialDashCache?.recentInvoices ?? []);
   const [hoveredDayIndex, setHoveredDayIndex] = useState<number>(() => Math.max(0, new Date().getDate() - 1));
   const [hoveredServiceIdx, setHoveredServiceIdx] = useState<number | null>(null);
   const cashBankScrollRef = useRef<HTMLDivElement>(null);
@@ -154,9 +167,6 @@ export const DashboardPage: React.FC = () => {
     };
   }, [cashBankData]);
 
-  type TimePeriod = 'TODAY' | 'THIS_MONTH' | 'THIS_YEAR';
-  const [period, setPeriod] = useState<TimePeriod>('THIS_MONTH');
-
   const fyLabel = getFYLabel();
 
   const fullDateDisplay = useMemo(() => {
@@ -173,8 +183,28 @@ export const DashboardPage: React.FC = () => {
   }, [fyLabel]);
 
   const loadDashboard = async (isManualRefresh = false, silent = false) => {
+    const dashCacheKey = pageCacheKey(
+      business?.id,
+      'dashboard',
+      isStaff ? `staff:${period}` : 'owner'
+    );
+    const cachedDash = getPageCache<any>(dashCacheKey);
+    if (cachedDash && !silent && !isManualRefresh) {
+      if (isStaff && cachedDash.staffData) setStaffData(cachedDash.staffData);
+      if (!isStaff && cachedDash.data) {
+        setData(cachedDash.data);
+        if (cachedDash.cashBankData !== undefined) setCashBankData(cachedDash.cashBankData);
+        if (cachedDash.urgentJobs) setUrgentJobs(cachedDash.urgentJobs);
+        if (cachedDash.jobTabCounts !== undefined) setJobTabCounts(cachedDash.jobTabCounts);
+        if (cachedDash.openInvoices) setOpenInvoices(cachedDash.openInvoices);
+        if (cachedDash.duesSummary !== undefined) setDuesSummary(cachedDash.duesSummary);
+        if (cachedDash.recentInvoices) setRecentInvoices(cachedDash.recentInvoices);
+        if (cachedDash.monthInvoices) setMonthInvoices(cachedDash.monthInvoices);
+        if (cachedDash.configuredServices) setConfiguredServices(cachedDash.configuredServices);
+      }
+    }
     if (isManualRefresh) setRefreshing(true);
-    else if (!silent && !data && !staffData) setLoading(true);
+    else if (!silent && !cachedDash && !data && !staffData) setLoading(true);
 
     try {
       // 1. If Staff role, load strictly scoped staff dashboard RPC (no business P&L numbers)
@@ -184,14 +214,18 @@ export const DashboardPage: React.FC = () => {
         if (sErr) throw sErr;
         if (sDash) {
           setStaffData(sDash);
+          setPageCache(dashCacheKey, { staffData: sDash });
         }
         return;
       }
+
+      const snapshot: any = { ...(cachedDash || {}) };
 
       const { data: dash, error } = await supabase.rpc('dashboard');
       if (error) throw error;
       if (dash) {
         setData(dash);
+        snapshot.data = dash;
       }
 
       // Also attempt to load Cash & Bank summary
@@ -199,6 +233,7 @@ export const DashboardPage: React.FC = () => {
         const { data: cbSummary } = await supabase.rpc('cash_bank_summary');
         if (cbSummary) {
           setCashBankData(cbSummary);
+          snapshot.cashBankData = cbSummary;
         }
       } catch (_) {}
 
@@ -209,11 +244,11 @@ export const DashboardPage: React.FC = () => {
           p_limit: 30,
         });
         const list = (jobsResult as any)?.jobs || (Array.isArray(jobsResult) ? jobsResult : []);
-        if (list && list.length > 0) {
-          setUrgentJobs(list);
-        }
+        setUrgentJobs(list);
+        snapshot.urgentJobs = list;
         if ((jobsResult as any)?.tab_counts) {
           setJobTabCounts((jobsResult as any).tab_counts);
+          snapshot.jobTabCounts = (jobsResult as any).tab_counts;
         }
       } catch (_) {}
 
@@ -228,6 +263,7 @@ export const DashboardPage: React.FC = () => {
           .limit(100);
         if (openInvs) {
           setOpenInvoices(openInvs);
+          snapshot.openInvoices = openInvs;
         }
       } catch (_) {}
 
@@ -236,6 +272,7 @@ export const DashboardPage: React.FC = () => {
         const { data: duesData } = await supabase.rpc('dues_list', { p_limit: 100 });
         if (duesData) {
           setDuesSummary(duesData);
+          snapshot.duesSummary = duesData;
         }
       } catch (_) {}
 
@@ -248,7 +285,9 @@ export const DashboardPage: React.FC = () => {
           .order('invoice_date', { ascending: false })
           .order('created_at', { ascending: false });
         if (recents && Array.isArray(recents)) {
-          setRecentInvoices(recents.slice(0, 8));
+          const top8 = recents.slice(0, 8);
+          setRecentInvoices(top8);
+          snapshot.recentInvoices = top8;
         }
       } catch (_) {}
 
@@ -270,6 +309,7 @@ export const DashboardPage: React.FC = () => {
           .is('deleted_at', null);
         if (monthInvs) {
           setMonthInvoices(monthInvs);
+          snapshot.monthInvoices = monthInvs;
         }
       } catch (_) {}
 
@@ -284,8 +324,11 @@ export const DashboardPage: React.FC = () => {
           .limit(4);
         if (srvs) {
           setConfiguredServices(srvs);
+          snapshot.configuredServices = srvs;
         }
       } catch (_) {}
+
+      setPageCache(dashCacheKey, snapshot);
     } catch (err: any) {
       if (err.message === 'FORBIDDEN' || err.code === 'P0001') {
         try {
@@ -314,8 +357,13 @@ export const DashboardPage: React.FC = () => {
   };
 
   useEffect(() => {
-    loadDashboard();
-  }, [period]);
+    const dashCacheKey = pageCacheKey(
+      business?.id,
+      'dashboard',
+      isStaff ? `staff:${period}` : 'owner'
+    );
+    loadDashboard(false, Boolean(getPageCache(dashCacheKey)));
+  }, [period, isStaff, business?.id]);
 
   // Enterprise Multi-Device Realtime sync: silently refresh metrics without flashing skeletons
   useEffect(() => {

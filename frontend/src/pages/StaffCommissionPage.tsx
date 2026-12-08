@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { supabase } from '../lib/supabase';
+import { getPageCache, pageCacheKey, setPageCache } from '../lib/pageCache';
 import { formatINR } from '../lib/money';
 import { formatDate, formatInputDate } from '../lib/dates';
 import { getErrorMessage } from '../i18n';
@@ -50,7 +51,7 @@ function getPeriodDateRange(period: PeriodType) {
 
 export const StaffCommissionPage: React.FC = () => {
   const navigate = useNavigate();
-  const { role, member } = useAuth();
+  const { role, member, business } = useAuth();
   const { showToast } = useToast();
 
   const isOwner = role === 'OWNER';
@@ -58,32 +59,54 @@ export const StaffCommissionPage: React.FC = () => {
 
   // Screen 1 & Screen 3 Period Toggle: default 'THIS_MONTH'
   const [period, setPeriod] = useState<PeriodType>('THIS_MONTH');
-  const [loading, setLoading] = useState(true);
+  const initialCacheKey = pageCacheKey(
+    business?.id,
+    'staff_commission',
+    period,
+    isStaff ? member?.id : 'all'
+  );
+  const initialStaffCache = getPageCache<{
+    summary: any;
+    staffDrilldown: any;
+    earningsHistory: any;
+  }>(initialCacheKey);
+
+  const [loading, setLoading] = useState(!initialStaffCache);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Overall summary
-  const [summary, setSummary] = useState({
-    total_earned: 0,
-    total_paid: 0,
-    balance_payable: 0,
-    upcoming: 0,
-    staff: [] as any[],
-  });
+  const [summary, setSummary] = useState<{
+    total_earned: number;
+    total_paid: number;
+    balance_payable: number;
+    upcoming: number;
+    staff: any[];
+  }>(
+    initialStaffCache?.summary ?? {
+      total_earned: 0,
+      total_paid: 0,
+      balance_payable: 0,
+      upcoming: 0,
+      staff: [] as any[],
+    }
+  );
 
   // For Staff's own screen (Screen 3)
-  const [staffDrilldown, setStaffDrilldown] = useState<any>({
-    entries: [],
-    payouts: [],
-    salary_months: [],
-    total_due: 0,
-    total_paid: 0,
-    balance_payable: 0,
-    upcoming: 0,
-    compensation_type: 'COMMISSION',
-    monthly_salary: 0,
-  });
+  const [staffDrilldown, setStaffDrilldown] = useState<any>(
+    initialStaffCache?.staffDrilldown ?? {
+      entries: [],
+      payouts: [],
+      salary_months: [],
+      total_due: 0,
+      total_paid: 0,
+      balance_payable: 0,
+      upcoming: 0,
+      compensation_type: 'COMMISSION',
+      monthly_salary: 0,
+    }
+  );
   const [staffActiveTab, setStaffActiveTab] = useState<'jobs' | 'salary_months' | 'payouts' | 'history'>('jobs');
-  const [earningsHistory, setEarningsHistory] = useState<any>(null);
+  const [earningsHistory, setEarningsHistory] = useState<any>(initialStaffCache?.earningsHistory ?? null);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [selectedStaffJobId, setSelectedStaffJobId] = useState<string | null>(null);
   const [staffJobModalOpen, setStaffJobModalOpen] = useState(false);
@@ -97,10 +120,31 @@ export const StaffCommissionPage: React.FC = () => {
 
   const periodRange = getPeriodDateRange(period);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async (silent = false) => {
+    const cacheKey = pageCacheKey(
+      business?.id,
+      'staff_commission',
+      period,
+      isStaff ? member?.id : 'all'
+    );
+    const cached = getPageCache<{
+      summary: any;
+      staffDrilldown: any;
+      earningsHistory: any;
+    }>(cacheKey);
+    if (cached && !silent) {
+      if (cached.summary) setSummary(cached.summary);
+      if (cached.staffDrilldown) setStaffDrilldown(cached.staffDrilldown);
+      if (cached.earningsHistory !== undefined) setEarningsHistory(cached.earningsHistory);
+    }
+    if (!silent && !cached) setLoading(true);
     try {
       const targetId = isStaff && member?.id ? member.id : null;
+      const snapshot: { summary: any; staffDrilldown: any; earningsHistory: any } = {
+        summary: cached?.summary ?? summary,
+        staffDrilldown: cached?.staffDrilldown ?? staffDrilldown,
+        earningsHistory: cached?.earningsHistory ?? earningsHistory,
+      };
 
       // 1. Load summary
       const { data: sumData, error: sumError } = await supabase.rpc('staff_summary', {
@@ -111,6 +155,7 @@ export const StaffCommissionPage: React.FC = () => {
 
       if (sumError) throw sumError;
       if (sumData) {
+        snapshot.summary = sumData;
         setSummary(sumData);
       }
 
@@ -124,6 +169,7 @@ export const StaffCommissionPage: React.FC = () => {
         });
         if (drillError) throw drillError;
         if (drillData) {
+          snapshot.staffDrilldown = drillData;
           setStaffDrilldown(drillData);
           if (drillData.compensation_type === 'SALARY') {
             setStaffActiveTab('salary_months');
@@ -131,12 +177,13 @@ export const StaffCommissionPage: React.FC = () => {
         }
 
         // 3. Load full monthly & FY earnings history report
-        setLoadingHistory(true);
+        if (!cached?.earningsHistory) setLoadingHistory(true);
         try {
           const { data: histData, error: histError } = await supabase.rpc('staff_earnings_history', {
             p_staff_id: member.id,
           });
           if (!histError && histData) {
+            snapshot.earningsHistory = histData;
             setEarningsHistory(histData);
           }
         } catch (hErr) {
@@ -145,6 +192,8 @@ export const StaffCommissionPage: React.FC = () => {
           setLoadingHistory(false);
         }
       }
+
+      setPageCache(cacheKey, snapshot);
     } catch (err: any) {
       showToast(getErrorMessage(err.message), 'error');
     } finally {
@@ -153,8 +202,14 @@ export const StaffCommissionPage: React.FC = () => {
   };
 
   useEffect(() => {
-    loadData();
-  }, [period]);
+    const cacheKey = pageCacheKey(
+      business?.id,
+      'staff_commission',
+      period,
+      isStaff ? member?.id : 'all'
+    );
+    loadData(Boolean(getPageCache(cacheKey)));
+  }, [period, isStaff, member?.id, business?.id]);
 
   const handleOpenPay = (st?: any) => {
     setTargetStaffForPayout(st || null);

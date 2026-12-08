@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { supabase } from '../lib/supabase';
+import { getPageCache, pageCacheKey, setPageCache } from '../lib/pageCache';
 import { formatINR } from '../lib/money';
 import { t, getErrorMessage } from '../i18n';
 import { getWhatsAppUrl } from '../lib/auth';
@@ -49,17 +50,24 @@ export const JobsPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [selectedServiceId, setSelectedServiceId] = useState('');
   const [sortOrder, setSortOrder] = useState<'QUEUE' | 'PROGRESS'>('QUEUE');
-  const [jobTypes, setJobTypes] = useState<any[]>([]);
 
-  const [loading, setLoading] = useState(true);
-  const [jobs, setJobs] = useState<any[]>([]);
-  const [tabCounts, setTabCounts] = useState({
-    current: 0,
-    completed: 0,
-    due: 0,
-    yellow: 0,
-    red: 0,
-  });
+  const initialJobTypes = getPageCache<any[]>(pageCacheKey(business?.id, 'job_types'));
+  const initialJobsKey = pageCacheKey(business?.id, 'jobs', activeTab, selectedServiceId, sortOrder, search);
+  const initialJobsPayload = getPageCache<{ jobs: any[]; tabCounts: any }>(initialJobsKey);
+
+  const [jobTypes, setJobTypes] = useState<any[]>(initialJobTypes ?? []);
+
+  const [loading, setLoading] = useState(!initialJobsPayload);
+  const [jobs, setJobs] = useState<any[]>(initialJobsPayload?.jobs ?? []);
+  const [tabCounts, setTabCounts] = useState(
+    initialJobsPayload?.tabCounts ?? {
+      current: 0,
+      completed: 0,
+      due: 0,
+      yellow: 0,
+      red: 0,
+    }
+  );
 
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [enablingJobs, setEnablingJobs] = useState(false);
@@ -69,6 +77,7 @@ export const JobsPage: React.FC = () => {
   // Keyboard navigation for jobs
   // Load available job types for filtering
   const loadJobTypes = async () => {
+    const cacheKey = pageCacheKey(business?.id, 'job_types');
     const { data } = await supabase
       .from('services')
       .select('id, name')
@@ -76,17 +85,28 @@ export const JobsPage: React.FC = () => {
       .eq('active', true)
       .is('deleted_at', null)
       .order('name');
-    setJobTypes(data || []);
+    const next = data || [];
+    setPageCache(cacheKey, next);
+    setJobTypes(next);
   };
 
   useEffect(() => {
     loadJobTypes();
-  }, []);
+  }, [business?.id]);
 
-  const hasLoadedJobsRef = React.useRef(false);
+  const hasLoadedJobsRef = React.useRef(Boolean(initialJobsPayload));
 
   const loadJobs = async (silent = false) => {
-    if (!silent && !hasLoadedJobsRef.current) setLoading(true);
+    const cacheKey = pageCacheKey(business?.id, 'jobs', activeTab, selectedServiceId, sortOrder, search);
+    const cached = getPageCache<{ jobs: any[]; tabCounts: any }>(cacheKey);
+    if (cached && !silent) {
+      setJobs(cached.jobs);
+      if (cached.tabCounts) {
+        setTabCounts(cached.tabCounts);
+      }
+      hasLoadedJobsRef.current = true;
+    }
+    if (!silent && !cached && !hasLoadedJobsRef.current) setLoading(true);
     try {
       const { data, error } = await supabase.rpc('list_jobs', {
         p_tab: activeTab,
@@ -101,7 +121,10 @@ export const JobsPage: React.FC = () => {
 
       if (data) {
         hasLoadedJobsRef.current = true;
-        setJobs(data.jobs || []);
+        const nextJobs = data.jobs || [];
+        const nextTabCounts = data.tab_counts || tabCounts;
+        setPageCache(cacheKey, { jobs: nextJobs, tabCounts: nextTabCounts });
+        setJobs(nextJobs);
         if (data.tab_counts) {
           setTabCounts(data.tab_counts);
         }
@@ -114,11 +137,17 @@ export const JobsPage: React.FC = () => {
   };
 
   useEffect(() => {
+    const cacheKey = pageCacheKey(business?.id, 'jobs', activeTab, selectedServiceId, sortOrder, search);
+    const hasCached = Boolean(getPageCache(cacheKey));
+    if (!search.trim()) {
+      loadJobs(hasCached);
+      return;
+    }
     const timer = setTimeout(() => {
-      loadJobs();
+      loadJobs(hasCached);
     }, 200);
     return () => clearTimeout(timer);
-  }, [activeTab, search, selectedServiceId, sortOrder]);
+  }, [activeTab, search, selectedServiceId, sortOrder, business?.id]);
 
   // Live auto-refresh silently without flashing skeleton when returning to tab or updating jobs
   useEffect(() => {

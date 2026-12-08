@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { supabase } from '../lib/supabase';
+import { getPageCache, pageCacheKey, setPageCache } from '../lib/pageCache';
 import { formatINR } from '../lib/money';
 import { formatDate } from '../lib/dates';
 import { t, getErrorMessage } from '../i18n';
@@ -37,15 +38,18 @@ export const BillsPage: React.FC = () => {
   const { business, role, member } = useAuth();
   const isStaff = role === 'STAFF';
 
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-
   const validFilters: InvoiceFilter[] = ['ALL', 'PAID', 'PARTIAL', 'UNPAID', 'OVERDUE', 'CANCELLED'];
   const statusParam = (searchParams.get('status') || searchParams.get('filter'))?.toUpperCase();
   const [filter, setFilter] = useState<InvoiceFilter>(() => {
     return validFilters.includes(statusParam as any) ? (statusParam as InvoiceFilter) : 'ALL';
   });
+
+  const initialCacheKey = pageCacheKey(business?.id, 'bills', filter, isStaff ? member?.id : 'all');
+  const initialBills = getPageCache<Invoice[]>(initialCacheKey);
+
+  const [invoices, setInvoices] = useState<Invoice[]>(initialBills ?? []);
+  const [loading, setLoading] = useState(!initialBills);
+  const [search, setSearch] = useState('');
 
   useEffect(() => {
     const p = (searchParams.get('status') || searchParams.get('filter'))?.toUpperCase();
@@ -146,7 +150,12 @@ export const BillsPage: React.FC = () => {
   };
 
   const fetchInvoices = async (silent = false) => {
-    if (!silent) setLoading(true);
+    const cacheKey = pageCacheKey(business?.id, 'bills', filter, isStaff ? member?.id : 'all');
+    const cached = getPageCache<Invoice[]>(cacheKey);
+    if (cached) {
+      setInvoices(cached);
+    }
+    if (!silent && !cached) setLoading(true);
     try {
       let query = supabase
         .from('invoices')
@@ -168,7 +177,9 @@ export const BillsPage: React.FC = () => {
 
       const { data, error } = await query;
       if (error) throw error;
-      setInvoices((data as Invoice[]) || []);
+      const next = (data as Invoice[]) || [];
+      setPageCache(cacheKey, next);
+      setInvoices(next);
     } catch (err: any) {
       showToast(getErrorMessage(err.message), 'error');
     } finally {
@@ -177,8 +188,9 @@ export const BillsPage: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchInvoices();
-  }, [filter, isStaff, member?.id]);
+    const cacheKey = pageCacheKey(business?.id, 'bills', filter, isStaff ? member?.id : 'all');
+    fetchInvoices(Boolean(getPageCache(cacheKey)));
+  }, [filter, isStaff, member?.id, business?.id]);
 
   // Enterprise Multi-Device Realtime sync: silently refresh bill list without skeleton flash
   useEffect(() => {

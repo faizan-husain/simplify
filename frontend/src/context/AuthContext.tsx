@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
+import { clearPageCache } from '../lib/pageCache';
 import { Database } from '../types/supabase';
 
 type Member = Database['public']['Tables']['members']['Row'];
@@ -95,6 +96,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } else {
         // No active member found; sign out cleanly without auto-logging in to demo accounts
+        clearPageCache();
         loadedUserIdRef.current = null;
         setMember(null);
         setBusiness(null);
@@ -170,6 +172,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setLoading(false);
         }
       } else {
+        clearPageCache();
         loadedUserIdRef.current = null;
         setUser(null);
         setMember(null);
@@ -186,6 +189,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signOut = async () => {
     await supabase.auth.signOut();
+    clearPageCache();
     loadedUserIdRef.current = null;
     setUser(null);
     setSession(null);

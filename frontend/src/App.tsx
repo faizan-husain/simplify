@@ -42,16 +42,29 @@ const queryClient = new QueryClient({
 
 export function App() {
   useEffect(() => {
+    const preloadCoreWorkspace = () => {
+      void import('./components/documents/pdf/render').then((m) => m.warmupPdfEngine());
+      // Preload primary route chunks during browser idle time so route navigation is instant
+      void import('./pages/DashboardPage');
+      void import('./pages/BillsPage');
+      void import('./pages/NewBillPage');
+      void import('./pages/JobsPage');
+      void import('./pages/MoneyPage');
+      void import('./pages/CustomersPage');
+      void import('./pages/VendorsPage');
+      void import('./pages/ServicesPage');
+      void import('./pages/StaffCommissionPage');
+      void import('./pages/ReportsPage');
+      void import('./pages/MorePage');
+      void import('./pages/SettingsPage');
+    };
+
     const win = window as any;
     if (typeof win.requestIdleCallback === 'function') {
-      const id = win.requestIdleCallback(() => {
-        void import('./components/documents/pdf/render').then((m) => m.warmupPdfEngine());
-      });
+      const id = win.requestIdleCallback(preloadCoreWorkspace);
       return () => win.cancelIdleCallback?.(id);
     }
-    const timer = setTimeout(() => {
-      void import('./components/documents/pdf/render').then((m) => m.warmupPdfEngine());
-    }, 1500);
+    const timer = setTimeout(preloadCoreWorkspace, 800);
     return () => clearTimeout(timer);
   }, []);
 

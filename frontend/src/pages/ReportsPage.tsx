@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '../lib/supabase';
+import { getPageCache, pageCacheKey, setPageCache } from '../lib/pageCache';
 import { formatINR } from '../lib/money';
 import { formatDate, getFYLabel } from '../lib/dates';
 import { getErrorMessage } from '../i18n';
@@ -58,7 +59,7 @@ type RegisterPeriod = 'TODAY' | 'MONTH' | 'YEAR' | 'CUSTOM';
 type LedgerSubTab = 'customer' | 'vendor';
 
 export const ReportsPage: React.FC = () => {
-  const { role } = useAuth();
+  const { role, business } = useAuth();
   const { showToast } = useToast();
   const reportPrintRef = useRef<HTMLDivElement>(null);
 
@@ -82,8 +83,21 @@ export const ReportsPage: React.FC = () => {
   });
   const [customTo, setCustomTo] = useState(() => new Date().toISOString().split('T')[0]);
 
-  const [loading, setLoading] = useState(true);
-  const [reportData, setReportData] = useState<any>(null);
+  const initialReportKey = pageCacheKey(
+    business?.id,
+    'reports',
+    'pnl',
+    '',
+    currentFY,
+    'YEAR',
+    '',
+    '',
+    ''
+  );
+  const initialReportCache = getPageCache<{ reportData: any; totalOutstanding: number }>(initialReportKey);
+
+  const [loading, setLoading] = useState(!initialReportCache);
+  const [reportData, setReportData] = useState<any>(initialReportCache?.reportData ?? null);
   const [partySearch, setPartySearch] = useState('');
 
   // Selected party modals
@@ -95,7 +109,9 @@ export const ReportsPage: React.FC = () => {
   // Privacy PIN state
   const [pinModalOpen, setPinModalOpen] = useState(false);
   const [pendingFY, setPendingFY] = useState<string | null>(null);
-  const [totalOutstanding, setTotalOutstanding] = useState<number>(0);
+  const [totalOutstanding, setTotalOutstanding] = useState<number>(
+    initialReportCache?.totalOutstanding ?? 0
+  );
 
   // Jobs and Commission filters
   const [jobStatusFilter, setJobStatusFilter] = useState<'ALL' | 'IN_PROGRESS' | 'COMPLETED'>('ALL');
@@ -126,9 +142,32 @@ export const ReportsPage: React.FC = () => {
     { label: '2023-24', value: '2023-24' },
   ];
 
-  const loadReport = async () => {
-    setLoading(true);
-    setReportData(null);
+  const getCurrentReportCacheKey = () =>
+    pageCacheKey(
+      business?.id,
+      'reports',
+      activeTab,
+      activeTab === 'ledger' ? ledgerSubTab : '',
+      selectedFY,
+      activeTab === 'pnl' ? pnlPeriod : regPeriod,
+      activeTab === 'invoices' ? invoiceStatusFilter : '',
+      activeTab === 'jobs' ? jobStatusFilter : '',
+      activeTab === 'commission' ? selectedStaffId : '',
+      regPeriod === 'CUSTOM' ? `${customFrom}_${customTo}` : ''
+    );
+
+  const loadReport = async (silent = false) => {
+    const cacheKey = getCurrentReportCacheKey();
+    const cached = !partySearch.trim()
+      ? getPageCache<{ reportData: any; totalOutstanding: number }>(cacheKey)
+      : undefined;
+    if (cached) {
+      setReportData(cached.reportData);
+      setTotalOutstanding(cached.totalOutstanding);
+    } else if (!silent) {
+      setLoading(true);
+      setReportData(null);
+    }
     try {
       let rpcType = activeTab as string;
       let rpcParams: Record<string, any> = {
@@ -167,6 +206,7 @@ export const ReportsPage: React.FC = () => {
       if (error) throw error;
       setReportData(data);
 
+      let resolvedOutstanding = totalOutstanding;
       if (activeTab === 'pnl') {
         let outstandingVal = Number((data as any)?.total_outstanding);
         if (isNaN(outstandingVal) || (data as any)?.total_outstanding === undefined) {
@@ -182,7 +222,15 @@ export const ReportsPage: React.FC = () => {
             }, 0);
           }
         }
-        setTotalOutstanding(outstandingVal || 0);
+        resolvedOutstanding = outstandingVal || 0;
+        setTotalOutstanding(resolvedOutstanding);
+      }
+
+      if (!partySearch.trim()) {
+        setPageCache(cacheKey, {
+          reportData: data,
+          totalOutstanding: resolvedOutstanding,
+        });
       }
     } catch (err: any) {
       showToast(getErrorMessage(err.message), 'error');
@@ -192,8 +240,8 @@ export const ReportsPage: React.FC = () => {
   };
 
   useEffect(() => {
-    loadReport();
-  }, [activeTab, ledgerSubTab, selectedFY, pnlPeriod, regPeriod, jobStatusFilter, selectedStaffId, invoiceStatusFilter]);
+    loadReport(Boolean(!partySearch.trim() && getPageCache(getCurrentReportCacheKey())));
+  }, [activeTab, ledgerSubTab, selectedFY, pnlPeriod, regPeriod, jobStatusFilter, selectedStaffId, invoiceStatusFilter, business?.id]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();

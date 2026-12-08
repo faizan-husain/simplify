@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
+import { getPageCache, pageCacheKey, setPageCache } from '../lib/pageCache';
 import { formatINR } from '../lib/money';
 import { t, getErrorMessage } from '../i18n';
 import { Input } from '../components/ui/Input';
@@ -107,11 +108,14 @@ const WA_VARIABLES = [
 
 export const ServicesPage: React.FC = () => {
   const { showToast } = useToast();
-  const { role, member } = useAuth();
+  const { role, member, business } = useAuth();
   const isStaff = role === 'STAFF' || member?.role === 'STAFF';
 
-  const [services, setServices] = useState<Service[]>([]);
-  const [loading, setLoading] = useState(true);
+  const servicesCacheKey = pageCacheKey(business?.id, 'services');
+  const initialServices = getPageCache<Service[]>(servicesCacheKey);
+
+  const [services, setServices] = useState<Service[]>(initialServices ?? []);
+  const [loading, setLoading] = useState(!initialServices);
   const [search, setSearch] = useState('');
 
   // Sheet state
@@ -133,8 +137,13 @@ export const ServicesPage: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const fetchServices = async () => {
-    setLoading(true);
+  const fetchServices = async (silent = false) => {
+    const cacheKey = pageCacheKey(business?.id, 'services');
+    const cached = getPageCache<Service[]>(cacheKey);
+    if (cached && !silent) {
+      setServices(cached);
+    }
+    if (!silent && !cached) setLoading(true);
     try {
       const { data, error } = await supabase
         .from('services')
@@ -143,7 +152,9 @@ export const ServicesPage: React.FC = () => {
         .order('name', { ascending: true });
 
       if (error) throw error;
-      setServices((data as Service[]) || []);
+      const next = (data as Service[]) || [];
+      setPageCache(cacheKey, next);
+      setServices(next);
     } catch (err: any) {
       showToast(getErrorMessage(err.message), 'error');
     } finally {
@@ -152,8 +163,8 @@ export const ServicesPage: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchServices();
-  }, []);
+    fetchServices(Boolean(getPageCache(pageCacheKey(business?.id, 'services'))));
+  }, [business?.id]);
 
   const handleOpenCreate = () => {
     if (isStaff) return;
