@@ -63,6 +63,20 @@ export function computeNiceYScale(rawMax: number): { maxVal: number; ticks: numb
   };
 }
 
+/** Format tooltip header date cleanly: converts ISO dates/timestamps to dd/mm/yyyy with no time/offset */
+export function formatChartTooltipDate(raw?: string, fallbackLabel?: string): string {
+  const val = String(raw || '').trim();
+  if (!val) return String(fallbackLabel || '');
+
+  const isoMatch = val.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s].*)?$/);
+  if (isoMatch) {
+    const [, yyyy, mm, dd] = isoMatch;
+    return `${dd}/${mm}/${yyyy}`;
+  }
+
+  return val;
+}
+
 /** Compact X-axis label formatter so dense monthly/daily timelines never collide */
 export function formatCompactAxisLabel(
   label: string,
@@ -408,7 +422,7 @@ export const QuietChart: React.FC<QuietChartProps> = ({
               }}
             >
               <div className="text-[11px] font-semibold text-slate-300 mb-1.5 pb-1 border-b border-white/10">
-                {hoveredData.fullDate || hoveredData.label}
+                {formatChartTooltipDate(hoveredData.fullDate, hoveredData.label)}
               </div>
               <div className="font-bold text-white tabular-nums text-[12px] flex items-center justify-between gap-4">
                 <span className="flex items-center gap-1.5 font-normal text-slate-300 text-[11px]">

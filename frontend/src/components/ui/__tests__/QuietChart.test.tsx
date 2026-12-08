@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { QuietChart, computeNiceYScale, formatCompactAxisLabel } from '../QuietChart';
+import { QuietChart, computeNiceYScale, formatCompactAxisLabel, formatChartTooltipDate } from '../QuietChart';
 
 describe('QuietChart Luxury SaaS Bars & Axis Formatting', () => {
   it('computes clean human-friendly Y-axis ticks without ugly values like 660', () => {
@@ -41,5 +41,24 @@ describe('QuietChart Luxury SaaS Bars & Axis Formatting', () => {
     expect(screen.getByText('Nov 2026')).toBeDefined();
     expect(screen.getByText('₹850')).toBeDefined();
     expect(screen.getByText('₹200')).toBeDefined();
+  });
+
+  it('formats ISO timestamps and dates in hover tooltip strictly as dd/mm/yyyy without time', () => {
+    expect(formatChartTooltipDate('2026-12-03T00:00:00+00:00', '03 Dec')).toBe('03/12/2026');
+    expect(formatChartTooltipDate('2026-04-09', '09 Apr')).toBe('09/04/2026');
+    expect(formatChartTooltipDate(undefined, 'Today 9 AM')).toBe('Today 9 AM');
+
+    const { container } = render(
+      <QuietChart
+        data={[
+          { label: '03 Dec', fullDate: '2026-12-03T00:00:00+00:00', income: 1500, outgoing: 300 },
+        ]}
+      />
+    );
+
+    const hitTarget = container.querySelector('rect.cursor-pointer')!;
+    fireEvent.mouseEnter(hitTarget);
+    expect(screen.getByText('03/12/2026')).toBeDefined();
+    expect(screen.queryByText(/T00:00:00/)).toBeNull();
   });
 });

@@ -9,7 +9,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/ui/Toast';
 import { Card } from '../components/ui/Card';
 import { StatCard } from '../components/ui/StatCard';
-import { QuietChart } from '../components/ui/QuietChart';
+import { QuietChart, formatChartTooltipDate } from '../components/ui/QuietChart';
 import { ThreeDPieChart } from '../components/ui/ThreeDPieChart';
 import { Skeleton } from '../components/ui/Skeleton';
 import { StaffMyDayView } from '../components/dashboard/StaffMyDayView';
@@ -925,7 +925,7 @@ export const DashboardPage: React.FC = () => {
     if (raw.length > 0 && raw.some((p: any) => (p.income || 0) > 0 || (p.expenses || p.outgoing || 0) > 0)) {
       return raw.map((p: any, idx: number) => {
         let label = p.label || p.date_label || p.date || '';
-        let fullDate = p.full_date || p.date_str || p.raw_date || label;
+        let fullDate = formatChartTooltipDate(p.full_date || p.date_str || p.raw_date, label);
 
         if (!label && p.date_str) {
           const parts = String(p.date_str).split('-');
@@ -933,7 +933,7 @@ export const DashboardPage: React.FC = () => {
             const d = new Date(p.date_str);
             if (!isNaN(d.getTime())) {
               label = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short' }).format(d);
-              fullDate = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(d);
+              fullDate = formatChartTooltipDate(p.date_str, label);
             }
           } else if (parts.length === 2) {
             const d = new Date(`${p.date_str}-01`);
@@ -946,7 +946,7 @@ export const DashboardPage: React.FC = () => {
           const d = new Date(p.raw_date);
           if (!isNaN(d.getTime())) {
             label = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short' }).format(d);
-            fullDate = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(d);
+            fullDate = formatChartTooltipDate(p.raw_date, label);
           }
         }
 
