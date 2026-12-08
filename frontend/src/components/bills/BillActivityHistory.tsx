@@ -52,7 +52,10 @@ export const BillActivityHistory: React.FC<BillActivityHistoryProps> = ({
     };
   }, [invoiceId, refreshTrigger]);
 
-  if (activities.length === 0 && !loading) return null;
+  // Only display lifecycle timeline when cancel/restore activity exists (hide noise on normal active bills)
+  const hasLifecycleEvents = activities.some((a) => a.action !== 'CREATED');
+  if (!hasLifecycleEvents && !loading) return null;
+  if (activities.length === 0) return null;
 
   return (
     <div className="border-t border-slate-200/80 pt-4 mt-4 space-y-3">

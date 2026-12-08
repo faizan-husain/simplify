@@ -5,6 +5,7 @@ import { Share2, ArrowRight } from 'lucide-react';
 import { formatINR } from '../../lib/money';
 import { formatDate } from '../../lib/dates';
 import { StatusDot } from '../ui/StatusDot';
+import { History } from 'lucide-react';
 
 export interface MobileCardProps {
   children: React.ReactNode;
@@ -156,6 +157,8 @@ export interface BillRowProps {
   invoiceDate: string | Date;
   status: 'paid' | 'partial' | 'unpaid' | 'cancelled';
   isOverdue?: boolean;
+  edited?: boolean;
+  onEditedClick?: () => void;
   onClick?: () => void;
 }
 
@@ -166,6 +169,8 @@ export const BillRow: React.FC<BillRowProps> = ({
   invoiceDate,
   status,
   isOverdue = false,
+  edited = false,
+  onEditedClick,
   onClick,
 }) => {
   const statusLabel =
@@ -197,16 +202,31 @@ export const BillRow: React.FC<BillRowProps> = ({
       </div>
 
       {/* Row 3: StatusDot + Word */}
-      <div className="flex items-center gap-2 pt-0.5">
-        <StatusDot status={isOverdue ? 'unpaid' : status} />
-        <span
-          className={clsx(
-            'text-[12.5px] font-medium capitalize',
-            isOverdue ? 'text-danger font-semibold' : 'text-text-muted'
-          )}
-        >
-          {statusLabel}
-        </span>
+      <div className="flex items-center justify-between gap-2 pt-0.5">
+        <div className="flex items-center gap-2">
+          <StatusDot status={isOverdue ? 'unpaid' : status} />
+          <span
+            className={clsx(
+              'text-[12.5px] font-medium capitalize',
+              isOverdue ? 'text-danger font-semibold' : 'text-text-muted'
+            )}
+          >
+            {statusLabel}
+          </span>
+        </div>
+        {edited && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onEditedClick?.();
+            }}
+            className="inline-flex items-center gap-0.5 text-[11px] font-medium text-slate-400 hover:text-[#0F766E] underline decoration-dotted underline-offset-2 cursor-pointer"
+          >
+            <History className="w-2.5 h-2.5" />
+            <span>Edited</span>
+          </button>
+        )}
       </div>
     </MobileCard>
   );
@@ -223,6 +243,8 @@ export interface MoneyRowProps {
   mode: string;
   reference?: string | null;
   date: string | Date;
+  edited?: boolean;
+  onEditedClick?: () => void;
   onClick?: () => void;
 }
 
@@ -233,6 +255,8 @@ export const MoneyRow: React.FC<MoneyRowProps> = ({
   mode,
   reference,
   date,
+  edited = false,
+  onEditedClick,
   onClick,
 }) => {
   return (
@@ -257,9 +281,22 @@ export const MoneyRow: React.FC<MoneyRowProps> = ({
         {mode} {reference ? `· ${reference}` : ''}
       </div>
 
-      {/* Row 3: Date */}
-      <div className="text-[12.5px] text-text-muted">
-        {formatDate(date)}
+      {/* Row 3: Date + Edited */}
+      <div className="flex items-center justify-between gap-2 text-[12.5px] text-text-muted">
+        <span>{formatDate(date)}</span>
+        {edited && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onEditedClick?.();
+            }}
+            className="inline-flex items-center gap-0.5 text-[11px] font-medium text-slate-400 hover:text-[#0F766E] underline decoration-dotted underline-offset-2 cursor-pointer"
+          >
+            <History className="w-2.5 h-2.5" />
+            <span>Edited</span>
+          </button>
+        )}
       </div>
     </MobileCard>
   );

@@ -340,9 +340,8 @@ export const StaffCommissionPage: React.FC = () => {
             <span className="text-[10px] text-slate-400">Net pending payout</span>
           </div>
           <div
-            className={`text-2xl font-extrabold tabular-nums tracking-tight mt-1 ${
-              summary.balance_payable > 0 ? 'text-rose-600' : 'text-slate-900'
-            }`}
+            className={`text-2xl font-extrabold tabular-nums tracking-tight mt-1 ${summary.balance_payable > 0 ? 'text-rose-600' : 'text-slate-900'
+              }`}
           >
             {formatINR(summary.balance_payable)}
           </div>
@@ -415,11 +414,10 @@ export const StaffCommissionPage: React.FC = () => {
               Balance payable
             </span>
             <div
-              className={`text-2xl sm:text-3xl font-extrabold tabular-nums tracking-tight mt-0.5 ${
-                summary.balance_payable > 0
-                  ? 'text-rose-600'
-                  : 'text-slate-900'
-              }`}
+              className={`text-2xl sm:text-3xl font-extrabold tabular-nums tracking-tight mt-0.5 ${summary.balance_payable > 0
+                ? 'text-rose-600'
+                : 'text-slate-900'
+                }`}
             >
               {formatINR(summary.balance_payable)}
             </div>
@@ -490,9 +488,8 @@ export const StaffCommissionPage: React.FC = () => {
                             </div>
                             <div className="flex items-center gap-1.5 mt-0.5">
                               <span
-                                className={`inline-flex items-center text-[10.5px] font-semibold px-2 py-0.5 rounded-full ${
-                                  isSal ? 'bg-blue-50 text-blue-700' : 'bg-emerald-50 text-emerald-700'
-                                }`}
+                                className={`inline-flex items-center text-[10.5px] font-semibold px-2 py-0.5 rounded-full ${isSal ? 'bg-blue-50 text-blue-700' : 'bg-emerald-50 text-emerald-700'
+                                  }`}
                               >
                                 {isSal
                                   ? `Salary ₹${Number(st.monthly_salary || 0).toLocaleString('en-IN')}/mo`
@@ -509,13 +506,12 @@ export const StaffCommissionPage: React.FC = () => {
 
                         <div className="text-right shrink-0">
                           <div
-                            className={`text-[16px] font-bold tabular-nums ${
-                              st.balance > 0
-                                ? 'text-rose-600'
-                                : st.balance < 0
+                            className={`text-[16px] font-bold tabular-nums ${st.balance > 0
+                              ? 'text-rose-600'
+                              : st.balance < 0
                                 ? 'text-blue-600'
                                 : 'text-slate-900'
-                            }`}
+                              }`}
                           >
                             {st.balance < 0
                               ? `Adv ₹${Math.abs(st.balance).toLocaleString('en-IN')}`
@@ -589,11 +585,10 @@ export const StaffCommissionPage: React.FC = () => {
                                 {st.name}
                               </span>
                               <span
-                                className={`inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full border-0 ${
-                                  isSal
-                                    ? 'bg-blue-50 text-blue-700'
-                                    : 'bg-emerald-50 text-emerald-700'
-                                }`}
+                                className={`inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full border-0 ${isSal
+                                  ? 'bg-blue-50 text-blue-700'
+                                  : 'bg-emerald-50 text-emerald-700'
+                                  }`}
                               >
                                 {isSal
                                   ? `Salary ₹${Number(st.monthly_salary || 0).toLocaleString('en-IN')}/mo`
@@ -646,13 +641,12 @@ export const StaffCommissionPage: React.FC = () => {
                               Balance
                             </span>
                             <span
-                              className={`font-extrabold text-xs sm:text-sm tabular-nums ${
-                                st.balance > 0
-                                  ? 'text-rose-600'
-                                  : st.balance < 0
+                              className={`font-extrabold text-xs sm:text-sm tabular-nums ${st.balance > 0
+                                ? 'text-rose-600'
+                                : st.balance < 0
                                   ? 'text-blue-600'
                                   : 'text-slate-700'
-                              }`}
+                                }`}
                             >
                               {st.balance < 0
                                 ? `Adv ₹${Math.abs(st.balance).toLocaleString('en-IN')}`
@@ -724,11 +718,10 @@ export const StaffCommissionPage: React.FC = () => {
                   {member?.name || 'Staff Member'}
                 </span>
                 <span
-                  className={`inline-flex items-center text-[11px] font-semibold px-2 py-0.5 rounded-full border-0 ${
-                    staffDrilldown.compensation_type === 'SALARY'
-                      ? 'bg-blue-50 text-blue-700'
-                      : 'bg-emerald-50 text-emerald-700'
-                  }`}
+                  className={`inline-flex items-center text-[11px] font-semibold px-2 py-0.5 rounded-full border-0 ${staffDrilldown.compensation_type === 'SALARY'
+                    ? 'bg-blue-50 text-blue-700'
+                    : 'bg-emerald-50 text-emerald-700'
+                    }`}
                 >
                   {staffDrilldown.compensation_type === 'SALARY'
                     ? `Fixed Salary: ₹${Number(staffDrilldown.monthly_salary || 0).toLocaleString('en-IN')}/mo`
@@ -774,11 +767,10 @@ export const StaffCommissionPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setStaffActiveTab('salary_months')}
-                className={`text-xs font-semibold pb-1 border-b-2 transition-all cursor-pointer ${
-                  staffActiveTab === 'salary_months'
-                    ? 'border-slate-900 text-slate-900 font-bold'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
-                }`}
+                className={`text-xs font-semibold pb-1 border-b-2 transition-all cursor-pointer ${staffActiveTab === 'salary_months'
+                  ? 'border-slate-900 text-slate-900 font-bold'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+                  }`}
               >
                 My Salary ({staffDrilldown.salary_months?.length || 0})
               </button>
@@ -787,11 +779,10 @@ export const StaffCommissionPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setStaffActiveTab('jobs')}
-              className={`text-xs font-semibold pb-1 border-b-2 transition-all cursor-pointer ${
-                staffActiveTab === 'jobs'
-                  ? 'border-slate-900 text-slate-900 font-bold'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
+              className={`text-xs font-semibold pb-1 border-b-2 transition-all cursor-pointer ${staffActiveTab === 'jobs'
+                ? 'border-slate-900 text-slate-900 font-bold'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
             >
               My Completed Jobs ({staffDrilldown.entries?.length || 0})
             </button>
@@ -799,11 +790,10 @@ export const StaffCommissionPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setStaffActiveTab('payouts')}
-              className={`text-xs font-semibold pb-1 border-b-2 transition-all cursor-pointer whitespace-nowrap ${
-                staffActiveTab === 'payouts'
-                  ? 'border-slate-900 text-slate-900 font-bold'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
+              className={`text-xs font-semibold pb-1 border-b-2 transition-all cursor-pointer whitespace-nowrap ${staffActiveTab === 'payouts'
+                ? 'border-slate-900 text-slate-900 font-bold'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
             >
               Payments Received ({staffDrilldown.payouts?.length || 0})
             </button>
@@ -811,11 +801,10 @@ export const StaffCommissionPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setStaffActiveTab('history')}
-              className={`text-xs font-semibold pb-1 border-b-2 transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
-                staffActiveTab === 'history'
-                  ? 'border-slate-900 text-slate-900 font-bold'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
+              className={`text-xs font-semibold pb-1 border-b-2 transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${staffActiveTab === 'history'
+                ? 'border-slate-900 text-slate-900 font-bold'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
             >
               <BarChart3 className="w-3.5 h-3.5" />
               <span>Monthly & FY Statement</span>
@@ -847,13 +836,12 @@ export const StaffCommissionPage: React.FC = () => {
                           {formatINR(m.salary_amount)}
                         </span>
                         <span
-                          className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full border-0 ${
-                            m.status === 'PAID'
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : m.status === 'ADVANCE'
+                          className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full border-0 ${m.status === 'PAID'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : m.status === 'ADVANCE'
                               ? 'bg-blue-50 text-blue-700'
                               : 'bg-amber-50 text-amber-700'
-                          }`}
+                            }`}
                         >
                           {m.status || 'DUE'}
                         </span>

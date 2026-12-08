@@ -26,7 +26,9 @@ import { buildPdfFilename, printPdf, savePdf } from '../documents/pdf/actions';
 import { simplifyScriptLogo } from '../documents/pdf/assets';
 import { VendorFormSheet, VendorRecord } from '../vendors/VendorFormSheet';
 import { NewVendorBillSheet, VendorBillRecord } from './NewVendorBillSheet';
-import { PayVendorSheet } from './PayVendorSheet';
+import { PayVendorSheet, EditableVendorPayment } from './PayVendorSheet';
+import { VendorPaymentDetailModal } from './VendorPaymentDetailModal';
+import { EditedIndicatorButton } from '../ui/EditLogsBadge';
 
 export interface VendorDetailModalProps {
   open: boolean;
@@ -74,6 +76,8 @@ export const VendorDetailModal: React.FC<VendorDetailModalProps> = ({
   const [isPayOpen, setIsPayOpen] = useState(false);
   const [payInitialMode, setPayInitialMode] = useState<'BILL_PAYMENT' | 'ADVANCE' | 'APPLY_ADVANCE'>('BILL_PAYMENT');
   const [payBillId, setPayBillId] = useState<string | null>(null);
+  const [editingPayment, setEditingPayment] = useState<EditableVendorPayment | null>(null);
+  const [detailPaymentId, setDetailPaymentId] = useState<string | null>(null);
 
   const [cancelBillTarget, setCancelBillTarget] = useState<any | null>(null);
   const [cancelReason, setCancelReason] = useState('');
@@ -549,9 +553,15 @@ export const VendorDetailModal: React.FC<VendorDetailModalProps> = ({
                     className="p-3.5 rounded-2xl bg-white shadow-[0_2px_8px_rgba(0,0,0,0.04)] flex items-center justify-between gap-3 text-xs"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="font-semibold text-slate-900">{b.description}</span>
                         <span className="text-[11px] text-slate-400">{b.number}</span>
+                        <EditedIndicatorButton
+                          editCount={b.edit_count}
+                          entityType="VENDOR_BILL"
+                          entityId={b.id}
+                          recordLabel={`Vendor Bill ${b.number}`}
+                        />
                       </div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
                         {formatDate(b.bill_date)}
@@ -580,18 +590,17 @@ export const VendorDetailModal: React.FC<VendorDetailModalProps> = ({
                               Pay
                             </button>
                           )}
-                          {Number(b.paid_amount) === 0 && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingBill({ ...b, vendor_id: vendorId! });
-                                setIsNewBillOpen(true);
-                              }}
-                              className="h-7 w-7 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            title="Edit Bill"
+                            onClick={() => {
+                              setEditingBill({ ...b, vendor_id: vendorId! });
+                              setIsNewBillOpen(true);
+                            }}
+                            className="h-7 w-7 rounded-lg bg-slate-100 hover:bg-[#EAF2F1] text-slate-700 hover:text-[#0F766E] flex items-center justify-center cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => {
@@ -618,22 +627,44 @@ export const VendorDetailModal: React.FC<VendorDetailModalProps> = ({
               {payments.map((p) => (
                 <div
                   key={p.id}
-                  className="p-3.5 rounded-2xl bg-white shadow-[0_2px_8px_rgba(0,0,0,0.04)] flex items-center justify-between gap-3 text-xs"
+                  onClick={() => setDetailPaymentId(p.id)}
+                  className="p-3.5 rounded-2xl bg-white shadow-[0_2px_8px_rgba(0,0,0,0.04)] hover:shadow-[0_4px_12px_rgba(0,0,0,0.06)] transition-all flex items-center justify-between gap-3 text-xs cursor-pointer"
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="font-semibold text-slate-900">{p.description}</div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-slate-900">{p.description}</span>
+                      <EditedIndicatorButton
+                        editCount={p.edit_count}
+                        entityType="VENDOR_PAYMENT"
+                        entityId={p.id}
+                        recordLabel={`Payment ${p.number || ''}`}
+                      />
+                    </div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
                       {formatDate(p.payment_date)} · {p.mode}
                       {p.bank_name ? ` (${p.bank_name})` : ''}
                       {Number(p.unallocated_amount) > 0 ? ` · Adv ${formatINR(p.unallocated_amount)}` : ''}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-bold text-rose-600 tabular-nums">-{formatINR(p.amount)}</span>
+                  <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                    <span className="font-bold text-rose-600 tabular-nums mr-1">-{formatINR(p.amount)}</span>
                     <button
                       type="button"
+                      title="Edit Payment"
+                      onClick={() => {
+                        setEditingPayment({ ...p, vendor_id: p.vendor_id || vendorId! });
+                        setPayBillId(null);
+                        setIsPayOpen(true);
+                      }}
+                      className="h-7 w-7 rounded-lg bg-slate-100 hover:bg-[#EAF2F1] text-slate-700 hover:text-[#0F766E] flex items-center justify-center cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Delete Payment"
                       onClick={() => setDeletePaymentTarget(p)}
-                      className="h-7 w-7 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center cursor-pointer"
+                      className="h-7 w-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -675,15 +706,31 @@ export const VendorDetailModal: React.FC<VendorDetailModalProps> = ({
         open={isPayOpen}
         onOpenChange={(o) => {
           setIsPayOpen(o);
-          if (!o) setPayBillId(null);
+          if (!o) {
+            setPayBillId(null);
+            setEditingPayment(null);
+          }
         }}
         prefillVendor={vendor ? { id: vendor.id, name: vendor.name, mobile: vendor.mobile } : null}
         prefillBillId={payBillId}
         initialMode={payInitialMode}
+        editingPayment={editingPayment}
         onSuccess={() => {
           fetchVendor();
           onVendorUpdated?.();
         }}
+      />
+
+      <VendorPaymentDetailModal
+        open={Boolean(detailPaymentId)}
+        onOpenChange={(v) => !v && setDetailPaymentId(null)}
+        paymentId={detailPaymentId}
+        onEdit={(pay) => {
+          setEditingPayment({ ...pay, vendor_id: pay.vendor_id || vendorId! });
+          setPayBillId(null);
+          setIsPayOpen(true);
+        }}
+        onDelete={(pay) => setDeletePaymentTarget(pay)}
       />
 
       <Dialog

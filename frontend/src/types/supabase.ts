@@ -165,6 +165,10 @@ export interface Database {
           status: InvoiceStatus;
           cancel_reason: string | null;
           notes: string | null;
+          edit_count: number;
+          last_edited_at: string | null;
+          last_edited_by: string | null;
+          last_edited_by_name: string | null;
           created_at: string;
           created_by: string | null;
           updated_at: string;
@@ -212,6 +216,12 @@ export interface Database {
           income_category: string | null;
           unallocated_amount: number;
           notes: string | null;
+          bank_account_id?: string | null;
+          bank_name?: string | null;
+          edit_count: number;
+          last_edited_at: string | null;
+          last_edited_by: string | null;
+          last_edited_by_name: string | null;
           created_at: string;
           created_by: string | null;
           updated_at: string;
@@ -280,6 +290,10 @@ export interface Database {
           cancel_reason: string | null;
           notes: string | null;
           idempotency_key: string | null;
+          edit_count: number;
+          last_edited_at: string | null;
+          last_edited_by: string | null;
+          last_edited_by_name: string | null;
           created_at: string;
           created_by: string | null;
           updated_at: string;
@@ -327,6 +341,12 @@ export interface Database {
           reference: string | null;
           unallocated_amount: number;
           idempotency_key: string | null;
+          bank_account_id?: string | null;
+          bank_name?: string | null;
+          edit_count: number;
+          last_edited_at: string | null;
+          last_edited_by: string | null;
+          last_edited_by_name: string | null;
           created_at: string;
           created_by: string | null;
           updated_at: string;
@@ -799,6 +819,18 @@ export interface Database {
       };
       party_ledger_report: {
         Args: { p_party_type: string; p_from_date?: string | null; p_to_date?: string | null; p_search?: string | null };
+        Returns: Json;
+      };
+      update_vendor_payment: {
+        Args: { payload: Json };
+        Returns: Json;
+      };
+      get_vendor_payment_detail: {
+        Args: { p_payment_id: string };
+        Returns: Json;
+      };
+      get_record_edit_logs: {
+        Args: { p_entity_type: string; p_entity_id: string };
         Returns: Json;
       };
     };

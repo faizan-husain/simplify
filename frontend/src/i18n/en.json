@@ -362,7 +362,11 @@
     "DESCRIPTION_REQUIRED": "Please enter bill description or items.",
     "INVALID_AMOUNT": "Please enter a valid positive amount.",
     "INVALID_DUE_DATE": "Due date cannot be earlier than the bill date.",
-    "PAID_EXCEEDS_TOTAL": "Payment amount cannot exceed the vendor bill amount.",
+    "PAID_EXCEEDS_TOTAL": "Bill total cannot be less than the already-paid amount.",
+    "VENDOR_BILL_AMOUNT_BELOW_PAID": "Bill amount cannot be less than the already-paid amount. Edit or adjust the linked vendor payment first.",
+    "CANNOT_CHANGE_PAID_BILL_VENDOR": "Vendor cannot be changed on a bill that already has payments.",
+    "PAYMENT_AMOUNT_BELOW_APPLIED_ADVANCE": "Payment amount cannot be reduced below the advance already applied to bills.",
+    "INVALID_PAYMENT_MODE": "Please select a valid payment mode.",
     "ALLOCATION_EXCEEDS_BILL_BALANCE": "Allocated amount exceeds the balance due on this vendor bill.",
     "ADVANCE_EXCEEDS_BILL_BALANCE": "Advance amount exceeds the balance due on this vendor bill.",
     "DUPLICATE_BILL_ALLOCATION": "The same vendor bill cannot be selected twice in one payment.",
@@ -370,6 +374,8 @@
     "ALLOCATION_REQUIRED": "Please allocate payment to at least one vendor bill.",
     "ALLOCATION_EXCEEDS_AMOUNT": "Total allocated to bills cannot exceed the payment amount.",
     "PAYMENT_NOT_FOUND": "Vendor payment was not found.",
-    "CANNOT_RESTORE_AP_PAYMENT": "Allocated or advance vendor payments cannot be restored. Record the payment again from Pay Vendor."
+    "CANNOT_RESTORE_AP_PAYMENT": "Allocated or advance vendor payments cannot be restored. Record the payment again from Pay Vendor.",
+    "CANNOT_CHANGE_CUSTOMER_WITH_RECEIPTS": "Customer cannot be changed because this bill already shares or uses multiple/advance receipts.",
+    "CANNOT_RESTORE_ALLOCATED_RECEIPT": "Receipts allocated to bills cannot be restored individually. Record a new receipt instead."
   }
 }

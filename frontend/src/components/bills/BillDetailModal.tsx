@@ -15,6 +15,7 @@ import { ApplyAdvanceModal } from './ApplyAdvanceModal';
 import { CancelBillModal } from './CancelBillModal';
 import { RestoreBillModal } from './RestoreBillModal';
 import { BillActivityHistory } from './BillActivityHistory';
+import { EditedIndicatorButton } from '../ui/EditLogsBadge';
 import { InvoiceDocument } from '../documents/InvoiceDocument';
 import { PDF_ENGINE, setPrintPageSize, generateDocumentPdfBlob } from '../documents/pdfExport';
 import { PdfPreview } from '../documents/pdf/PdfPreview';
@@ -541,20 +542,28 @@ export const BillDetailModal: React.FC<BillDetailModalProps> = ({
                   OVERDUE
                 </span>
               )}
-              <span className="text-xs text-text-muted">
-                Total: <strong className="text-text">{formatINR(invoice.total)}</strong>
-                {balance > 0 ? (
-                  <>
-                    {' '}
-                    · Due:{' '}
-                    <strong className="text-danger">{formatINR(balance)}</strong>
-                  </>
-                ) : (
-                  <>
-                    {' '}
-                    · <span className="text-emerald-600 font-semibold">Fully Paid</span>
-                  </>
-                )}
+              <span className="text-xs text-text-muted flex flex-wrap items-center gap-2">
+                <span>
+                  Total: <strong className="text-text">{formatINR(invoice.total)}</strong>
+                  {balance > 0 ? (
+                    <>
+                      {' '}
+                      · Due:{' '}
+                      <strong className="text-danger">{formatINR(balance)}</strong>
+                    </>
+                  ) : (
+                    <>
+                      {' '}
+                      · <span className="text-emerald-600 font-semibold">Fully Paid</span>
+                    </>
+                  )}
+                </span>
+                <EditedIndicatorButton
+                  editCount={(invoice as any).edit_count}
+                  entityType="INVOICE"
+                  entityId={invoice.id}
+                  recordLabel={`Bill #${invoice.number}`}
+                />
               </span>
             </div>
 

@@ -35,12 +35,29 @@ export interface VendorPaymentOption {
   advance_balance?: number;
 }
 
+export interface EditableVendorPayment {
+  id: string;
+  vendor_id: string;
+  number?: string | null;
+  payment_date: string;
+  payment_kind?: string;
+  amount: number;
+  unallocated_amount?: number;
+  mode: string;
+  bank_account_id?: string | null;
+  bank_name?: string | null;
+  reference?: string | null;
+  notes?: string | null;
+  description?: string | null;
+}
+
 export interface PayVendorSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   prefillVendor?: { id: string; name: string; mobile?: string | null } | null;
   prefillBillId?: string | null;
   initialMode?: 'BILL_PAYMENT' | 'ADVANCE' | 'APPLY_ADVANCE';
+  editingPayment?: EditableVendorPayment | null;
   onSuccess: () => void;
 }
 
@@ -50,11 +67,13 @@ export const PayVendorSheet: React.FC<PayVendorSheetProps> = ({
   prefillVendor,
   prefillBillId,
   initialMode = 'BILL_PAYMENT',
+  editingPayment = null,
   onSuccess,
 }) => {
   const { showToast } = useToast();
   const idempotencyKeyRef = useRef<string>(generateIdempotencyKey('vpay'));
 
+  const isEditing = Boolean(editingPayment?.id);
   const [flowMode, setFlowMode] = useState<'BILL_PAYMENT' | 'ADVANCE' | 'APPLY_ADVANCE'>(initialMode);
   const [vendors, setVendors] = useState<VendorPaymentOption[]>([]);
   const [vendorSearch, setVendorSearch] = useState('');
@@ -72,29 +91,49 @@ export const PayVendorSheet: React.FC<PayVendorSheetProps> = ({
   const [bankAccounts, setBankAccounts] = useState<any[]>([]);
   const [selectedBankId, setSelectedBankId] = useState('');
   const [reference, setReference] = useState('');
+  const [description, setDescription] = useState('');
   const [notes, setNotes] = useState('');
 
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const prevOpenRef = useRef(false);
+  const lastEditIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!open) {
       prevOpenRef.current = false;
+      lastEditIdRef.current = null;
       return;
     }
-    if (prevOpenRef.current) return;
+    const editId = editingPayment?.id || null;
+    if (prevOpenRef.current && lastEditIdRef.current === editId) return;
     prevOpenRef.current = true;
+    lastEditIdRef.current = editId;
 
     idempotencyKeyRef.current = generateIdempotencyKey('vpay');
     setErrorMsg(null);
-    setFlowMode(initialMode);
-    setPaymentDate(new Date().toISOString().split('T')[0]);
-    setMode('CASH');
-    setReference('');
-    setNotes('');
-    setPayAmount('');
-    setAllocations({});
+
+    if (editingPayment) {
+      const editMode = (String(editingPayment.mode || 'CASH').toUpperCase() as any) || 'CASH';
+      setFlowMode(editingPayment.payment_kind === 'ADVANCE' ? 'ADVANCE' : 'BILL_PAYMENT');
+      setPaymentDate(editingPayment.payment_date || new Date().toISOString().split('T')[0]);
+      setMode(['CASH', 'UPI', 'CARD', 'BANK', 'CHEQUE'].includes(editMode) ? editMode : 'CASH');
+      setReference(editingPayment.reference || '');
+      setDescription(editingPayment.description || '');
+      setNotes(editingPayment.notes || '');
+      setPayAmount(String(editingPayment.amount || ''));
+      setSelectedBankId(editingPayment.bank_account_id || '');
+      setAllocations({});
+    } else {
+      setFlowMode(initialMode);
+      setPaymentDate(new Date().toISOString().split('T')[0]);
+      setMode('CASH');
+      setReference('');
+      setDescription('');
+      setNotes('');
+      setPayAmount('');
+      setAllocations({});
+    }
 
     const init = async () => {
       const [{ data: bData }, { data: vSummary }] = await Promise.all([
@@ -109,18 +148,23 @@ export const PayVendorSheet: React.FC<PayVendorSheetProps> = ({
 
       const bList = bData || [];
       setBankAccounts(bList);
-      if (bList.length > 0 && !selectedBankId) setSelectedBankId(bList[0].id);
+      if (bList.length > 0 && !editingPayment?.bank_account_id) {
+        setSelectedBankId(bList[0].id);
+      } else if (editingPayment?.bank_account_id) {
+        setSelectedBankId(editingPayment.bank_account_id);
+      }
 
       const vList: VendorPaymentOption[] = Array.isArray(vSummary) ? (vSummary as any[]) : [];
       setVendors(vList);
 
-      if (prefillVendor) {
-        const matched = vList.find((v) => v.id === prefillVendor.id);
+      const targetVendorId = editingPayment?.vendor_id || prefillVendor?.id;
+      if (targetVendorId) {
+        const matched = vList.find((v) => v.id === targetVendorId);
         setSelectedVendor(
           matched || {
-            id: prefillVendor.id,
-            name: prefillVendor.name,
-            mobile: prefillVendor.mobile || null,
+            id: targetVendorId,
+            name: prefillVendor?.name || 'Vendor',
+            mobile: prefillVendor?.mobile || null,
           }
         );
       } else {
@@ -130,7 +174,7 @@ export const PayVendorSheet: React.FC<PayVendorSheetProps> = ({
     };
 
     init();
-  }, [open, prefillVendor?.id, initialMode]);
+  }, [open, prefillVendor?.id, initialMode, editingPayment?.id]);
 
   useEffect(() => {
     if (!open || !selectedVendor) {
@@ -142,21 +186,62 @@ export const PayVendorSheet: React.FC<PayVendorSheetProps> = ({
     const loadVendorAP = async () => {
       setLoadingBills(true);
       try {
-        const { data, error } = await supabase.rpc('vendor_ledger', {
-          p_vendor_id: selectedVendor.id,
-          p_from_date: null,
-          p_to_date: null,
-        });
-        if (error) throw error;
-        const unpaid: OutstandingVendorBill[] = ((data as any)?.bills || [])
-          .filter((b: any) => b.status === 'ACTIVE' && Number(b.balance) > 0)
+        const [ledgerRes, detailRes] = await Promise.all([
+          supabase.rpc('vendor_ledger', {
+            p_vendor_id: selectedVendor.id,
+            p_from_date: null,
+            p_to_date: null,
+          }),
+          editingPayment?.id
+            ? supabase.rpc('get_vendor_payment_detail', { p_payment_id: editingPayment.id })
+            : Promise.resolve({ data: null, error: null }),
+        ]);
+
+        if (ledgerRes.error) throw ledgerRes.error;
+        const ledgerData = ledgerRes.data as any;
+        const allVendorBills: any[] = ledgerData?.bills || [];
+
+        // Map existing 'PAYMENT' allocations belonging to the payment being edited
+        const existingAllocMap: Record<string, number> = {};
+        if (detailRes?.data && Array.isArray((detailRes.data as any).allocations)) {
+          ((detailRes.data as any).allocations as any[]).forEach((a) => {
+            if (a.allocation_type === 'PAYMENT' && a.vendor_bill_id) {
+              existingAllocMap[a.vendor_bill_id] =
+                (existingAllocMap[a.vendor_bill_id] || 0) + Number(a.amount || 0);
+            }
+          });
+        }
+
+        // Include bills that are currently unpaid OR were allocated by THIS payment
+        const editableBills: OutstandingVendorBill[] = allVendorBills
+          .filter((b: any) => b.status === 'ACTIVE' && (Number(b.balance) > 0 || (existingAllocMap[b.id] || 0) > 0))
+          .map((b: any) => {
+            const ownAlloc = existingAllocMap[b.id] || 0;
+            return {
+              ...b,
+              balance: new Decimal(Number(b.balance || 0)).plus(ownAlloc).toDecimalPlaces(2).toNumber(),
+            };
+          })
           .sort((a: any, b: any) => a.bill_date.localeCompare(b.bill_date));
 
-        setBills(unpaid);
-        setAdvanceBalance(Number((data as any)?.advance_balance || 0));
+        setBills(editableBills);
+        setAdvanceBalance(Number(ledgerData?.advance_balance || 0));
 
-        if (prefillBillId) {
-          const target = unpaid.find((b) => b.id === prefillBillId);
+        if (editingPayment?.id) {
+          const prefillAllocStrings: Record<string, string> = {};
+          Object.entries(existingAllocMap).forEach(([bId, amt]) => {
+            if (amt > 0) {
+              prefillAllocStrings[bId] = amt.toFixed(2).replace(/\.00$/, '');
+            }
+          });
+          setAllocations(prefillAllocStrings);
+          if ((detailRes?.data as any)?.vendor?.name) {
+            setSelectedVendor((prev) =>
+              prev ? { ...prev, name: (detailRes.data as any).vendor.name } : prev
+            );
+          }
+        } else if (prefillBillId) {
+          const target = editableBills.find((b) => b.id === prefillBillId);
           if (target) {
             const bal = Number(target.balance).toFixed(2).replace(/\.00$/, '');
             setAllocations({ [target.id]: bal });
@@ -171,7 +256,7 @@ export const PayVendorSheet: React.FC<PayVendorSheetProps> = ({
     };
 
     loadVendorAP();
-  }, [open, selectedVendor?.id, prefillBillId]);
+  }, [open, selectedVendor?.id, prefillBillId, editingPayment?.id]);
 
   const fifoAllocate = (targetTotal: number) => {
     let remaining = targetTotal;
@@ -279,26 +364,79 @@ export const PayVendorSheet: React.FC<PayVendorSheetProps> = ({
     }
 
     const bankObj = mode !== 'CASH' ? bankAccounts.find((b) => b.id === selectedBankId) : null;
+    const isDirectEdit = isEditing && editingPayment?.payment_kind === 'DIRECT_PAYMENT';
+    const trimmedDesc = description.trim();
+    const origDesc = String(editingPayment?.description || '').trim();
+    const isOrigAutoDesc = origDesc.startsWith('Bill Payment ·') || origDesc.startsWith('Vendor Advance ·');
+    // Let backend auto-regenerate bill/advance description unless user entered a custom description
+    const resolvedApDesc = !trimmedDesc || (isOrigAutoDesc && trimmedDesc === origDesc) ? null : trimmedDesc;
 
-    if (flowMode === 'ADVANCE') {
+    if (isDirectEdit && editingPayment) {
       setSaving(true);
       try {
-        const { error } = await supabase.rpc('record_vendor_payment', {
+        const { error } = await supabase.rpc('update_vendor_payment', {
           payload: {
-            vendor_id: selectedVendor.id,
+            id: editingPayment.id,
             payment_date: paymentDate,
             amount: parsedPayAmount,
             mode,
             bank_account_id: bankObj ? bankObj.id : null,
             bank_name: bankObj ? bankObj.bank_name : null,
             reference: reference.trim() || null,
+            description: description.trim() || editingPayment.description || 'Vendor Payment',
             notes: notes.trim() || null,
-            is_advance: true,
-            idempotency_key: idempotencyKeyRef.current,
           },
         });
         if (error) throw error;
-        showToast('Vendor advance recorded', 'success');
+        showToast('Vendor payment updated', 'success');
+        onOpenChange(false);
+        onSuccess();
+      } catch (err: any) {
+        setErrorMsg(getErrorMessage(err.message || err.code));
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
+    if (flowMode === 'ADVANCE') {
+      setSaving(true);
+      try {
+        if (isEditing && editingPayment) {
+          const { error } = await supabase.rpc('update_vendor_payment', {
+            payload: {
+              id: editingPayment.id,
+              payment_date: paymentDate,
+              amount: parsedPayAmount,
+              mode,
+              bank_account_id: bankObj ? bankObj.id : null,
+              bank_name: bankObj ? bankObj.bank_name : null,
+              reference: reference.trim() || null,
+              description: resolvedApDesc,
+              notes: notes.trim() || null,
+              allocations: [],
+            },
+          });
+          if (error) throw error;
+          showToast('Vendor payment updated', 'success');
+        } else {
+          const { error } = await supabase.rpc('record_vendor_payment', {
+            payload: {
+              vendor_id: selectedVendor.id,
+              payment_date: paymentDate,
+              amount: parsedPayAmount,
+              mode,
+              bank_account_id: bankObj ? bankObj.id : null,
+              bank_name: bankObj ? bankObj.bank_name : null,
+              reference: reference.trim() || null,
+              notes: notes.trim() || null,
+              is_advance: true,
+              idempotency_key: idempotencyKeyRef.current,
+            },
+          });
+          if (error) throw error;
+          showToast('Vendor advance recorded', 'success');
+        }
         onOpenChange(false);
         onSuccess();
       } catch (err: any) {
@@ -323,23 +461,42 @@ export const PayVendorSheet: React.FC<PayVendorSheetProps> = ({
 
     setSaving(true);
     try {
-      const { error } = await supabase.rpc('record_vendor_payment', {
-        payload: {
-          vendor_id: selectedVendor.id,
-          payment_date: paymentDate,
-          amount: parsedPayAmount,
-          mode,
-          bank_account_id: bankObj ? bankObj.id : null,
-          bank_name: bankObj ? bankObj.bank_name : null,
-          reference: reference.trim() || null,
-          notes: notes.trim() || null,
-          is_advance: false,
-          allocations: allocList,
-          idempotency_key: idempotencyKeyRef.current,
-        },
-      });
-      if (error) throw error;
-      showToast('Vendor payment recorded', 'success');
+      if (isEditing && editingPayment) {
+        const { error } = await supabase.rpc('update_vendor_payment', {
+          payload: {
+            id: editingPayment.id,
+            payment_date: paymentDate,
+            amount: parsedPayAmount,
+            mode,
+            bank_account_id: bankObj ? bankObj.id : null,
+            bank_name: bankObj ? bankObj.bank_name : null,
+            reference: reference.trim() || null,
+            description: resolvedApDesc,
+            notes: notes.trim() || null,
+            allocations: allocList,
+          },
+        });
+        if (error) throw error;
+        showToast('Vendor payment updated', 'success');
+      } else {
+        const { error } = await supabase.rpc('record_vendor_payment', {
+          payload: {
+            vendor_id: selectedVendor.id,
+            payment_date: paymentDate,
+            amount: parsedPayAmount,
+            mode,
+            bank_account_id: bankObj ? bankObj.id : null,
+            bank_name: bankObj ? bankObj.bank_name : null,
+            reference: reference.trim() || null,
+            notes: notes.trim() || null,
+            is_advance: false,
+            allocations: allocList,
+            idempotency_key: idempotencyKeyRef.current,
+          },
+        });
+        if (error) throw error;
+        showToast('Vendor payment recorded', 'success');
+      }
       onOpenChange(false);
       onSuccess();
     } catch (err: any) {
@@ -354,23 +511,32 @@ export const PayVendorSheet: React.FC<PayVendorSheetProps> = ({
       <Sheet
         open={open}
         onOpenChange={onOpenChange}
-        title="Pay Vendor"
+        title={isEditing ? `Edit Payment ${editingPayment?.number ? `#${editingPayment.number}` : ''}`.trim() : 'Pay Vendor'}
         className="border-0 shadow-[0_8px_30px_rgba(0,0,0,0.1)]"
       >
         <form onSubmit={handleSubmit} className="space-y-4 pb-4">
-          <SegmentedControl
-            value={flowMode}
-            onChange={(v) => {
-              setFlowMode(v as any);
-              setErrorMsg(null);
-            }}
-            options={[
-              { value: 'BILL_PAYMENT', label: 'Pay Bills' },
-              { value: 'ADVANCE', label: 'Pay Advance' },
-              { value: 'APPLY_ADVANCE', label: advanceBalance > 0 ? `Apply Adv (${formatINR(advanceBalance)})` : 'Apply Advance' },
-            ]}
-            className="w-full"
-          />
+          {!(isEditing && editingPayment?.payment_kind === 'DIRECT_PAYMENT') && (
+            <SegmentedControl
+              value={flowMode}
+              onChange={(v) => {
+                setFlowMode(v as any);
+                setErrorMsg(null);
+              }}
+              options={
+                isEditing
+                  ? [
+                      { value: 'BILL_PAYMENT', label: 'Pay Bills' },
+                      { value: 'ADVANCE', label: 'Vendor Advance' },
+                    ]
+                  : [
+                      { value: 'BILL_PAYMENT', label: 'Pay Bills' },
+                      { value: 'ADVANCE', label: 'Pay Advance' },
+                      { value: 'APPLY_ADVANCE', label: advanceBalance > 0 ? `Apply Adv (${formatINR(advanceBalance)})` : 'Apply Advance' },
+                    ]
+              }
+              className="w-full"
+            />
+          )}
 
           {!selectedVendor ? (
             <div className="space-y-2.5">
@@ -433,7 +599,7 @@ export const PayVendorSheet: React.FC<PayVendorSheetProps> = ({
                     )}
                   </div>
                 </div>
-                {!prefillVendor && (
+                {!prefillVendor && !isEditing && (
                   <button
                     type="button"
                     onClick={() => {
@@ -460,7 +626,7 @@ export const PayVendorSheet: React.FC<PayVendorSheetProps> = ({
                     placeholder="0"
                     required
                   />
-                  {flowMode === 'BILL_PAYMENT' && bills.length > 0 && (
+                  {flowMode === 'BILL_PAYMENT' && !(isEditing && editingPayment?.payment_kind === 'DIRECT_PAYMENT') && bills.length > 0 && (
                     <Button
                       type="button"
                       variant="outline"
@@ -479,7 +645,7 @@ export const PayVendorSheet: React.FC<PayVendorSheetProps> = ({
                 </div>
               )}
 
-              {flowMode !== 'ADVANCE' && (
+              {flowMode !== 'ADVANCE' && !(isEditing && editingPayment?.payment_kind === 'DIRECT_PAYMENT') && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold text-slate-600">Select Bills ({bills.length})</span>
@@ -590,6 +756,15 @@ export const PayVendorSheet: React.FC<PayVendorSheetProps> = ({
                     </select>
                   )}
 
+                  {isEditing && (
+                    <Input
+                      label="Description / Note Title"
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      placeholder="Auto-generated from allocated bills if left blank"
+                    />
+                  )}
+
                   <Input
                     label="Notes"
                     value={notes}
@@ -613,7 +788,9 @@ export const PayVendorSheet: React.FC<PayVendorSheetProps> = ({
             >
               {flowMode === 'APPLY_ADVANCE'
                 ? `Apply Advance (${formatINR(totalAllocated)})`
-                : `Confirm Payment (${formatINR(parsedPayAmount)})`}
+                : isEditing
+                  ? `Save Changes (${formatINR(parsedPayAmount)})`
+                  : `Confirm Payment (${formatINR(parsedPayAmount)})`}
             </Button>
           )}
         </form>

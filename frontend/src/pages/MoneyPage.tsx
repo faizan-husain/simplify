@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
-import { getPageCache, pageCacheKey, setPageCache } from '../lib/pageCache';
+import { getPageCache, invalidatePageCache, pageCacheKey, setPageCache } from '../lib/pageCache';
 import { formatINR } from '../lib/money';
 import { formatDate } from '../lib/dates';
 import { getWhatsAppUrl } from '../lib/auth';
@@ -22,8 +22,10 @@ import { CustomerLedgerModal } from '../components/customers/CustomerLedgerModal
 import { RemindAllDrawer } from '../components/dues/RemindAllDrawer';
 import { NewPaymentModal } from '../components/payments/NewPaymentModal';
 import { NewVendorBillSheet, VendorBillRecord } from '../components/payments/NewVendorBillSheet';
-import { PayVendorSheet } from '../components/payments/PayVendorSheet';
+import { PayVendorSheet, EditableVendorPayment } from '../components/payments/PayVendorSheet';
 import { VendorDetailModal } from '../components/payments/VendorDetailModal';
+import { VendorPaymentDetailModal } from '../components/payments/VendorPaymentDetailModal';
+import { AuditEntityType, EditedIndicatorButton, EditHistoryModal } from '../components/ui/EditLogsBadge';
 import { Dialog } from '../components/ui/Dialog';
 import { NewExpenseModal } from '../components/expenses/NewExpenseModal';
 import { NewLoanModal } from '../components/loans/NewLoanModal';
@@ -59,7 +61,8 @@ type Receipt = Database['public']['Tables']['receipts']['Row'] & {
   }>;
 };
 type Payment = Database['public']['Tables']['payments']['Row'] & {
-  vendors?: { id: string; name: string; mobile: string | null };
+  vendors?: { id: string; name: string; mobile: string | null; city?: string | null };
+  bank_accounts?: { bank_name: string; account_name: string | null; account_number?: string | null } | null;
 };
 type Expense = Database['public']['Tables']['expenses']['Row'] & {
   expense_categories?: { id: string; name: string };
@@ -173,6 +176,13 @@ export const MoneyPage: React.FC = () => {
   const [editingVendorBill, setEditingVendorBill] = useState<VendorBillRecord | null>(null);
   const [prefillBillVendorId, setPrefillBillVendorId] = useState<string | null>(null);
   const [isPayVendorOpen, setIsPayVendorOpen] = useState(false);
+  const [editingApPayment, setEditingApPayment] = useState<EditableVendorPayment | null>(null);
+  const [selectedVendorPaymentId, setSelectedVendorPaymentId] = useState<string | null>(null);
+  const [auditLogsTarget, setAuditLogsTarget] = useState<{
+    entityType: AuditEntityType;
+    id: string;
+    label: string;
+  } | null>(null);
   const [payVendorPrefill, setPayVendorPrefill] = useState<{ id: string; name: string; mobile?: string | null } | null>(null);
   const [payBillIdPrefill, setPayBillIdPrefill] = useState<string | null>(null);
   const [payInitialMode, setPayInitialMode] = useState<'BILL_PAYMENT' | 'ADVANCE' | 'APPLY_ADVANCE'>('BILL_PAYMENT');
@@ -482,7 +492,7 @@ export const MoneyPage: React.FC = () => {
     try {
       const payQuery = supabase
         .from('payments')
-        .select('*, vendors(id, name, mobile, city)')
+        .select('*, vendors(id, name, mobile, city), bank_accounts(bank_name, account_name, account_number)')
         .is('deleted_at', null)
         .order('payment_date', { ascending: false })
         .order('created_at', { ascending: false })
@@ -546,6 +556,7 @@ export const MoneyPage: React.FC = () => {
           : 'Vendor bill cancelled.',
         'success'
       );
+      if (business?.id) invalidatePageCache(`${business.id}:`);
       setCancelBillTarget(null);
       setCancelBillReason('');
       fetchPayments();
@@ -679,6 +690,7 @@ export const MoneyPage: React.FC = () => {
       if (error) throw error;
 
       showToast('Receipt deleted and linked bill balances reopened', 'info');
+      if (business?.id) invalidatePageCache(`${business.id}:`);
       setIsDeleteConfirmOpen(false);
       setDeletingReceiptId(null);
       fetchReceipts();
@@ -700,6 +712,7 @@ export const MoneyPage: React.FC = () => {
       });
       if (error) throw error;
       showToast('Payment deleted successfully', 'success');
+      if (business?.id) invalidatePageCache(`${business.id}:`);
       setPaymentToDelete(null);
       fetchPayments();
     } catch (err: any) {
@@ -719,6 +732,7 @@ export const MoneyPage: React.FC = () => {
       });
       if (error) throw error;
       showToast('Expense deleted successfully', 'success');
+      if (business?.id) invalidatePageCache(`${business.id}:`);
       setExpenseToDelete(null);
       fetchExpenses();
     } catch (err: any) {
@@ -738,6 +752,7 @@ export const MoneyPage: React.FC = () => {
       });
       if (error) throw error;
       showToast('Loan deleted successfully', 'success');
+      if (business?.id) invalidatePageCache(`${business.id}:`);
       setLoanToDelete(null);
       fetchLoans();
     } catch (err: any) {
@@ -756,6 +771,7 @@ export const MoneyPage: React.FC = () => {
       });
       if (error) throw error;
       showToast('Repayment deleted and loan balance restored', 'success');
+      if (business?.id) invalidatePageCache(`${business.id}:`);
       setRepaymentToDelete(null);
       fetchLoans();
     } catch (err: any) {
@@ -1299,6 +1315,14 @@ export const MoneyPage: React.FC = () => {
                       mode={modeLabel}
                       reference={refLabel}
                       date={r.receipt_date}
+                      edited={Boolean((r as any).edit_count && (r as any).edit_count > 0)}
+                      onEditedClick={() =>
+                        setAuditLogsTarget({
+                          entityType: 'RECEIPT',
+                          id: r.id,
+                          label: `Receipt #${r.number}`,
+                        })
+                      }
                       onClick={() => setSelectedReceiptDetailId(r.id)}
                     />
                   );
@@ -1367,6 +1391,20 @@ export const MoneyPage: React.FC = () => {
                             </span>
 
                             <span>{formatDate(r.receipt_date)}</span>
+
+                            <EditedIndicatorButton
+                              editCount={(r as any).edit_count}
+                              entityType="RECEIPT"
+                              entityId={r.id}
+                              recordLabel={`Receipt #${r.number}`}
+                              onOpenLogs={() =>
+                                setAuditLogsTarget({
+                                  entityType: 'RECEIPT',
+                                  id: r.id,
+                                  label: `Receipt #${r.number}`,
+                                })
+                              }
+                            />
 
                             {/* Linked Bills */}
                             {info.billsText && (
@@ -1686,6 +1724,14 @@ export const MoneyPage: React.FC = () => {
                         invoiceDate={b.bill_date}
                         status={billStatus}
                         isOverdue={st === 'OVERDUE'}
+                        edited={Boolean(b.edit_count && b.edit_count > 0)}
+                        onEditedClick={() =>
+                          setAuditLogsTarget({
+                            entityType: 'VENDOR_BILL',
+                            id: b.id,
+                            label: `Vendor Bill ${b.number}`,
+                          })
+                        }
                         onClick={() => b.vendor_id && setSelectedVendorDetailId(b.vendor_id)}
                       />
                     );
@@ -1742,8 +1788,21 @@ export const MoneyPage: React.FC = () => {
 
                         <div className="h-3.5 w-px bg-[#F1F5F9] shrink-0" />
 
-                        <div className="text-xs sm:text-sm font-normal text-slate-500 truncate flex-1 min-w-0" title={b.description}>
-                          <span>{b.description}</span>
+                        <div className="text-xs sm:text-sm font-normal text-slate-500 flex items-center gap-2 flex-1 min-w-0" title={b.description}>
+                          <span className="truncate">{b.description}</span>
+                          <EditedIndicatorButton
+                            editCount={b.edit_count}
+                            entityType="VENDOR_BILL"
+                            entityId={b.id}
+                            recordLabel={`Vendor Bill ${b.number}`}
+                            onOpenLogs={() =>
+                              setAuditLogsTarget({
+                                entityType: 'VENDOR_BILL',
+                                id: b.id,
+                                label: `Vendor Bill ${b.number}`,
+                              })
+                            }
+                          />
                         </div>
 
                         <div className="h-3.5 w-px bg-[#F1F5F9] shrink-0 hidden sm:block" />
@@ -1784,7 +1843,7 @@ export const MoneyPage: React.FC = () => {
                           className="w-[88px] shrink-0 flex items-center justify-end gap-1.5"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          {b.status === 'ACTIVE' && Number(b.paid_amount) === 0 && (
+                          {b.status === 'ACTIVE' && (
                             <button
                               type="button"
                               title="Edit Bill"
@@ -1911,22 +1970,43 @@ export const MoneyPage: React.FC = () => {
                     if (modeFilter === 'BANK_UPI' && !['BANK', 'UPI', 'CARD', 'CHEQUE'].includes(p.mode)) return false;
                     if (paymentsSearch.trim()) {
                       const q = paymentsSearch.toLowerCase();
-                      return p.description?.toLowerCase().includes(q) || p.vendors?.name?.toLowerCase().includes(q);
+                      return (
+                        p.description?.toLowerCase().includes(q) ||
+                        p.vendors?.name?.toLowerCase().includes(q) ||
+                        p.number?.toLowerCase().includes(q) ||
+                        p.reference?.toLowerCase().includes(q) ||
+                        (p.bank_accounts?.bank_name || p.bank_name || '').toLowerCase().includes(q) ||
+                        p.notes?.toLowerCase().includes(q)
+                      );
                     }
                     return true;
                   })
-                  .map((p) => (
-                    <MoneyRow
-                      key={p.id}
-                      title={p.vendors?.name || 'Vendor'}
-                      amount={p.amount}
-                      isMoneyIn={false}
-                      mode={p.mode === 'BANK' ? 'Bank' : p.mode === 'UPI' ? 'UPI' : p.mode === 'CASH' ? 'Cash' : p.mode}
-                      reference={p.description}
-                      date={p.payment_date}
-                      onClick={() => setSelectedVendorDetailId(p.vendor_id)}
-                    />
-                  ))}
+                  .map((p) => {
+                    const bankSuffix =
+                      p.mode !== 'CASH' && (p.bank_accounts?.bank_name || p.bank_name)
+                        ? ` · ${p.bank_accounts?.bank_name || p.bank_name}`
+                        : '';
+                    return (
+                      <MoneyRow
+                        key={p.id}
+                        title={p.vendors?.name || 'Vendor'}
+                        amount={p.amount}
+                        isMoneyIn={false}
+                        mode={`${p.mode === 'BANK' ? 'Bank' : p.mode === 'UPI' ? 'UPI' : p.mode === 'CASH' ? 'Cash' : p.mode}${bankSuffix}`}
+                        reference={p.description}
+                        date={p.payment_date}
+                        edited={Boolean(p.edit_count && p.edit_count > 0)}
+                        onEditedClick={() =>
+                          setAuditLogsTarget({
+                            entityType: 'VENDOR_PAYMENT',
+                            id: p.id,
+                            label: `Payment ${p.number || ''}`,
+                          })
+                        }
+                        onClick={() => setSelectedVendorPaymentId(p.id)}
+                      />
+                    );
+                  })}
               </div>
 
               <div className="hidden md:block space-y-3">
@@ -1939,33 +2019,49 @@ export const MoneyPage: React.FC = () => {
                       return (
                         p.description?.toLowerCase().includes(q) ||
                         p.vendors?.name?.toLowerCase().includes(q) ||
-                        p.number?.toLowerCase().includes(q)
+                        p.number?.toLowerCase().includes(q) ||
+                        p.reference?.toLowerCase().includes(q) ||
+                        (p.bank_accounts?.bank_name || p.bank_name || '').toLowerCase().includes(q) ||
+                        p.notes?.toLowerCase().includes(q)
                       );
                     }
                     return true;
                   })
-                  .map((p) => (
+                  .map((p) => {
+                    const resolvedBankName = p.bank_accounts?.bank_name || p.bank_name;
+                    return (
                     <div
                       key={p.id}
-                      className="bg-white border-0 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)] hover:shadow-[0_4px_12px_rgba(0,0,0,0.06)] transition-all"
+                      onClick={() => setSelectedVendorPaymentId(p.id)}
+                      className="bg-white border-0 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)] hover:shadow-[0_4px_12px_rgba(0,0,0,0.06)] transition-all cursor-pointer"
                     >
                       <div className="space-y-1 flex-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => p.vendor_id && setSelectedVendorDetailId(p.vendor_id)}
-                            className="font-bold text-slate-900 text-sm sm:text-base hover:text-[#0F766E] cursor-pointer truncate"
-                          >
+                          <span className="font-bold text-slate-900 text-sm sm:text-base truncate">
                             {p.vendors?.name || 'Vendor'}
-                          </button>
+                          </span>
                           <span className="text-[11px] px-2.5 py-0.5 rounded-full font-semibold bg-slate-100 text-slate-700">
                             {p.mode === 'BANK' ? 'Bank' : p.mode === 'UPI' ? 'UPI' : p.mode === 'CASH' ? 'Cash' : p.mode}
+                            {p.mode !== 'CASH' && resolvedBankName ? ` · ${resolvedBankName}` : ''}
                           </span>
                           {Number(p.unallocated_amount || 0) > 0 && (
                             <span className="text-[11px] px-2 py-0.5 rounded-full font-semibold bg-[#EAF2F1] text-[#0F766E]">
                               Adv: {formatINR(p.unallocated_amount)}
                             </span>
                           )}
+                          <EditedIndicatorButton
+                            editCount={p.edit_count}
+                            entityType="VENDOR_PAYMENT"
+                            entityId={p.id}
+                            recordLabel={`Payment ${p.number || ''}`}
+                            onOpenLogs={() =>
+                              setAuditLogsTarget({
+                                entityType: 'VENDOR_PAYMENT',
+                                id: p.id,
+                                label: `Payment ${p.number || ''}`,
+                              })
+                            }
+                          />
                         </div>
                         <div className="text-xs text-slate-500 truncate">
                           {formatDate(p.payment_date)} · {p.description}
@@ -1976,20 +2072,29 @@ export const MoneyPage: React.FC = () => {
                         <div className="w-[125px] text-right font-bold text-danger text-base sm:text-lg tabular-nums">
                           -{formatINR(p.amount)}
                         </div>
-                        <div className="flex items-center gap-1.5">
-                          {(!p.payment_kind || p.payment_kind === 'DIRECT_PAYMENT') && (
-                            <button
-                              type="button"
-                              onClick={() => {
+                        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!p.payment_kind || p.payment_kind === 'DIRECT_PAYMENT') {
                                 setPaymentToEdit(p);
                                 setIsNewPaymentOpen(true);
-                              }}
-                              className="w-8 h-8 rounded-xl bg-slate-100/90 hover:bg-[#EAF2F1] text-slate-700 hover:text-[#0F766E] flex items-center justify-center cursor-pointer"
-                              title="Edit Payment"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                          )}
+                              } else {
+                                setEditingApPayment(p);
+                                setPayVendorPrefill(
+                                  p.vendors
+                                    ? { id: p.vendors.id, name: p.vendors.name, mobile: p.vendors.mobile }
+                                    : { id: p.vendor_id, name: 'Vendor' }
+                                );
+                                setPayBillIdPrefill(null);
+                                setIsPayVendorOpen(true);
+                              }
+                            }}
+                            className="w-8 h-8 rounded-xl bg-slate-100/90 hover:bg-[#EAF2F1] text-slate-700 hover:text-[#0F766E] flex items-center justify-center cursor-pointer"
+                            title="Edit Payment"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => setPaymentToDelete(p)}
@@ -2001,7 +2106,7 @@ export const MoneyPage: React.FC = () => {
                         </div>
                       </div>
                     </div>
-                  ))}
+                  );})}
               </div>
             </>
           )}
@@ -2620,6 +2725,7 @@ export const MoneyPage: React.FC = () => {
         onOpenChange={(v) => !v && setReceiptToEdit(null)}
         receipt={receiptToEdit}
         onSuccess={() => {
+          if (business?.id) invalidatePageCache(`${business.id}:`);
           fetchReceipts();
           fetchDues();
         }}
@@ -2634,6 +2740,7 @@ export const MoneyPage: React.FC = () => {
           if (!open) setPaymentToEdit(null);
         }}
         onSuccess={() => {
+          if (business?.id) invalidatePageCache(`${business.id}:`);
           fetchPayments();
         }}
       />
@@ -2648,10 +2755,12 @@ export const MoneyPage: React.FC = () => {
           const v = vendorOutstandingList.find((x) => x.id === vId);
           setPayVendorPrefill(v ? { id: v.id, name: v.name, mobile: v.mobile } : { id: vId, name: 'Vendor' });
           setPayBillIdPrefill(null);
+          setEditingApPayment(null);
           setPayInitialMode('BILL_PAYMENT');
           setIsPayVendorOpen(true);
         }}
         onVendorUpdated={() => {
+          if (business?.id) invalidatePageCache(`${business.id}:`);
           fetchPayments();
         }}
       />
@@ -2669,21 +2778,61 @@ export const MoneyPage: React.FC = () => {
         prefillVendorId={prefillBillVendorId}
         editingBill={editingVendorBill}
         onSuccess={() => {
+          if (business?.id) invalidatePageCache(`${business.id}:`);
           fetchPayments();
         }}
       />
 
-      {/* Pay Vendor / Bulk Settlement / Advance Sheet */}
+      {/* Pay Vendor / Edit Vendor Payment Sheet */}
       <PayVendorSheet
         open={isPayVendorOpen}
-        onOpenChange={setIsPayVendorOpen}
+        onOpenChange={(o) => {
+          setIsPayVendorOpen(o);
+          if (!o) {
+            setEditingApPayment(null);
+            setPayBillIdPrefill(null);
+          }
+        }}
         prefillVendor={payVendorPrefill}
         prefillBillId={payBillIdPrefill}
         initialMode={payInitialMode}
+        editingPayment={editingApPayment}
         onSuccess={() => {
+          if (business?.id) invalidatePageCache(`${business.id}:`);
           fetchPayments();
         }}
       />
+
+      {/* Vendor Payment Full Detail Modal (on Card Click) */}
+      <VendorPaymentDetailModal
+        open={Boolean(selectedVendorPaymentId)}
+        onOpenChange={(v) => !v && setSelectedVendorPaymentId(null)}
+        paymentId={selectedVendorPaymentId}
+        onOpenVendorLedger={(vId) => setSelectedVendorDetailId(vId)}
+        onEdit={(pay) => {
+          if (!pay.payment_kind || pay.payment_kind === 'DIRECT_PAYMENT') {
+            setPaymentToEdit(pay);
+            setIsNewPaymentOpen(true);
+          } else {
+            setEditingApPayment(pay);
+            setPayVendorPrefill(null);
+            setPayBillIdPrefill(null);
+            setIsPayVendorOpen(true);
+          }
+        }}
+        onDelete={(pay) => setPaymentToDelete(pay)}
+      />
+
+      {/* Compact Audit Edit History Modal */}
+      {auditLogsTarget && (
+        <EditHistoryModal
+          open={Boolean(auditLogsTarget)}
+          onOpenChange={(v) => !v && setAuditLogsTarget(null)}
+          entityType={auditLogsTarget.entityType}
+          entityId={auditLogsTarget.id}
+          recordLabel={auditLogsTarget.label}
+        />
+      )}
 
       {/* Cancel Vendor Bill Dialog */}
       <Dialog
@@ -2779,7 +2928,7 @@ export const MoneyPage: React.FC = () => {
         open={Boolean(paymentToDelete)}
         onOpenChange={(open) => !open && setPaymentToDelete(null)}
         title="Delete Payment"
-        description={`Are you sure you want to delete payment of ${paymentToDelete ? formatINR(paymentToDelete.amount) : ''}? This will remove it from vendor history.`}
+        description={`Are you sure you want to delete payment of ${paymentToDelete ? formatINR(paymentToDelete.amount) : ''}? This will reverse any bill allocations, reopen linked bill balances, and update Cash/Bank balances.`}
         confirmLabel="Delete Payment"
         variant="danger"
         loading={deletingPayment}

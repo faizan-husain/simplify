@@ -151,17 +151,17 @@ BEGIN
     '4. Edit Unpaid Bill + Save & Pay Immediately: P&L = ₹1,150 (no double count), Payable = ₹650, Bank Out = ₹500'
   );
 
-  -- 5. Paid/Allocated bill is locked against edits
+  -- 5. Paid vendor bill cannot drop below already-paid amount, while safe edits work
   v_err := NULL;
   BEGIN
     PERFORM public.update_vendor_bill(jsonb_build_object(
       'id', (v_bill_imm->'bill'->>'id')::uuid,
-      'amount', 900.00
+      'amount', 400.00
     ));
   EXCEPTION WHEN OTHERS THEN
     v_err := SQLERRM;
   END;
-  PERFORM is(v_err, 'VENDOR_BILL_LOCKED', '5. Paid vendor bill cannot be edited (VENDOR_BILL_LOCKED)');
+  PERFORM is(v_err, 'VENDOR_BILL_AMOUNT_BELOW_PAID', '5. Paid vendor bill rejects amount below already-paid ₹500');
 
   -- 6. Cancel paid bill releases payment allocation to unused Vendor Advance and removes bill from P&L
   v_cancel_res := public.cancel_vendor_bill((v_bill_imm->'bill'->>'id')::uuid, 'Wrong vendor entry');

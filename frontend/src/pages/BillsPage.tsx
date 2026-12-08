@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { supabase } from '../lib/supabase';
-import { getPageCache, pageCacheKey, setPageCache } from '../lib/pageCache';
+import { getPageCache, invalidatePageCache, pageCacheKey, setPageCache } from '../lib/pageCache';
 import { formatINR } from '../lib/money';
 import { formatDate } from '../lib/dates';
 import { t, getErrorMessage } from '../i18n';
@@ -13,6 +13,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Skeleton } from '../components/ui/Skeleton';
 import { useToast } from '../components/ui/Toast';
 import { BillDetailModal } from '../components/bills/BillDetailModal';
+import { EditedIndicatorButton, EditHistoryModal } from '../components/ui/EditLogsBadge';
 import { ReceivePaymentSheet } from '../components/receipts/ReceivePaymentSheet';
 import { ReceiptDetailModal } from '../components/receipts/ReceiptDetailModal';
 import { Plus, Search, Pencil, ArrowDownLeft, XCircle, FileText, Calendar, Phone, X, RotateCcw } from 'lucide-react';
@@ -86,6 +87,7 @@ export const BillsPage: React.FC = () => {
   const [selectedReceiptDetailId, setSelectedReceiptDetailId] = useState<string | null>(null);
   const [billToCancel, setBillToCancel] = useState<Invoice | null>(null);
   const [billToRestore, setBillToRestore] = useState<Invoice | null>(null);
+  const [editLogsTarget, setEditLogsTarget] = useState<Invoice | null>(null);
   const [focusedRowIndex, setFocusedRowIndex] = useState<number>(-1);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -184,6 +186,24 @@ export const BillsPage: React.FC = () => {
       showToast(getErrorMessage(err.message), 'error');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const refreshSelectedInvoice = async (invoiceId?: string | null) => {
+    const targetId = invoiceId || selectedInvoice?.id;
+    if (!targetId) return;
+    try {
+      const { data } = await supabase
+        .from('invoices')
+        .select('*, invoice_items(*)')
+        .eq('id', targetId)
+        .is('deleted_at', null)
+        .maybeSingle();
+      if (data) {
+        setSelectedInvoice(data as Invoice & { invoice_items?: InvoiceItem[] });
+      }
+    } catch {
+      // Ignore single-row refresh error; list fetch will still run
     }
   };
 
@@ -629,6 +649,8 @@ export const BillsPage: React.FC = () => {
                   invoiceDate={inv.invoice_date}
                   status={billStatus}
                   isOverdue={isOverdue}
+                  edited={Boolean(inv.edit_count && inv.edit_count > 0)}
+                  onEditedClick={() => setEditLogsTarget(inv)}
                   onClick={() => handleOpenDetail(inv)}
                 />
               );
@@ -684,10 +706,17 @@ export const BillsPage: React.FC = () => {
 
                   {/* 5. Particulars (Center flex-1 expands to fill space) */}
                   <div
-                    className="text-xs sm:text-sm font-normal text-slate-500 truncate flex-1 min-w-0"
+                    className="text-xs sm:text-sm font-normal text-slate-500 flex items-center gap-2 flex-1 min-w-0"
                     title={particulars}
                   >
-                    <span>{particulars}</span>
+                    <span className="truncate">{particulars}</span>
+                    <EditedIndicatorButton
+                      editCount={inv.edit_count}
+                      entityType="INVOICE"
+                      entityId={inv.id}
+                      recordLabel={`Bill #${inv.number}`}
+                      onOpenLogs={() => setEditLogsTarget(inv)}
+                    />
                   </div>
 
                   {/* 6. Divider before Date */}
@@ -812,7 +841,13 @@ export const BillsPage: React.FC = () => {
         open={isDetailOpen}
         onOpenChange={setIsDetailOpen}
         invoice={selectedInvoice}
-        onInvoiceUpdated={() => fetchInvoices()}
+        onInvoiceUpdated={() => {
+          if (business?.id) invalidatePageCache(`${business.id}:`);
+          fetchInvoices();
+          if (selectedInvoice?.id) {
+            void refreshSelectedInvoice(selectedInvoice.id);
+          }
+        }}
         onReceivePayment={(inv) => {
           setReceivePaymentInvoice(inv);
           setIsReceivePaymentOpen(true);
@@ -842,7 +877,11 @@ export const BillsPage: React.FC = () => {
             balance: Math.max(0, receivePaymentInvoice.total - receivePaymentInvoice.paid_amount),
           }}
           onSuccess={() => {
+            if (business?.id) invalidatePageCache(`${business.id}:`);
             fetchInvoices();
+            if (selectedInvoice?.id) {
+              void refreshSelectedInvoice(selectedInvoice.id);
+            }
           }}
           onViewReceipt={(receiptId) => setSelectedReceiptDetailId(receiptId)}
         />
@@ -861,8 +900,13 @@ export const BillsPage: React.FC = () => {
         onOpenChange={(open) => !open && setBillToCancel(null)}
         invoice={billToCancel}
         onSuccess={() => {
+          const cancelledId = billToCancel?.id;
+          if (business?.id) invalidatePageCache(`${business.id}:`);
           setBillToCancel(null);
           fetchInvoices();
+          if (selectedInvoice?.id && selectedInvoice.id === cancelledId) {
+            void refreshSelectedInvoice(cancelledId);
+          }
         }}
       />
 
@@ -872,10 +916,26 @@ export const BillsPage: React.FC = () => {
         onOpenChange={(open) => !open && setBillToRestore(null)}
         invoice={billToRestore}
         onSuccess={() => {
+          const restoredId = billToRestore?.id;
+          if (business?.id) invalidatePageCache(`${business.id}:`);
           setBillToRestore(null);
           fetchInvoices();
+          if (selectedInvoice?.id && selectedInvoice.id === restoredId) {
+            void refreshSelectedInvoice(restoredId);
+          }
         }}
       />
+
+      {/* Compact Edit History Modal */}
+      {editLogsTarget && (
+        <EditHistoryModal
+          open={Boolean(editLogsTarget)}
+          onOpenChange={(open) => !open && setEditLogsTarget(null)}
+          entityType="INVOICE"
+          entityId={editLogsTarget.id}
+          recordLabel={`Bill #${editLogsTarget.number}`}
+        />
+      )}
     </div>
   );
 };

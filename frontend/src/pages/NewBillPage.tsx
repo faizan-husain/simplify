@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import { invalidatePageCache } from '../lib/pageCache';
 import { computeBillTotals, computeLineAmount, formatINR, validateQuantityPrecision } from '../lib/money';
 import { formatInputDate, getFYLabel } from '../lib/dates';
 import { addDays, parseISO } from 'date-fns';
@@ -43,6 +44,8 @@ type InvoiceItem = Database['public']['Tables']['invoice_items']['Row'];
 
 interface BillItemState {
   id: string;
+  dbId?: string | null;
+  lockedJob?: boolean;
   service_id?: string | null;
   description: string;
   particular: string; // Applicant / Order details
@@ -96,6 +99,8 @@ export const NewBillPage: React.FC = () => {
   // Edit mode state
   const [editingInvoiceNumber, setEditingInvoiceNumber] = useState<string | null>(null);
   const [editingInvoiceUpdatedAt, setEditingInvoiceUpdatedAt] = useState<string | null>(null);
+  const [hasExternalOrMultiPayments, setHasExternalOrMultiPayments] = useState(false);
+  const [lockedPaidAmount, setLockedPaidAmount] = useState(0);
   const [nextInvoiceNumber, setNextInvoiceNumber] = useState<string>('INV-1001');
   const [loadingEdit, setLoadingEdit] = useState(false);
   const [copiedUpi, setCopiedUpi] = useState(false);
@@ -369,44 +374,69 @@ export const NewBillPage: React.FC = () => {
           return;
         }
 
-        // Check if any job steps are already ticked
+        // Identify any job items with ticked steps or COMPLETED status so their job type is preserved
         const { data: jobs } = await supabase
           .from('jobs')
-          .select('id, job_steps(id, ticked)')
-          .eq('invoice_id', editInvoiceId);
+          .select('id, invoice_item_id, status, job_steps(id, ticked)')
+          .eq('invoice_id', editInvoiceId)
+          .is('deleted_at', null);
 
-        const hasTickedSteps = (jobs || []).some((j: any) =>
-          (j.job_steps || []).some((s: any) => s.ticked)
-        );
-
-        if (hasTickedSteps) {
-          showToast('This bill has jobs with progressed steps and cannot be edited.', 'error');
-          navigate('/bills');
-          return;
-        }
+        const lockedJobItemIds = new Set<string>();
+        (jobs || []).forEach((j: any) => {
+          const progressed =
+            j.status === 'COMPLETED' || (j.job_steps || []).some((s: any) => s.ticked);
+          if (progressed && j.invoice_item_id) {
+            lockedJobItemIds.add(j.invoice_item_id);
+          }
+        });
 
         // Fetch invoice items
         const { data: rawItems } = await supabase
           .from('invoice_items')
           .select('*')
-          .eq('invoice_id', editInvoiceId);
+          .eq('invoice_id', editInvoiceId)
+          .is('deleted_at', null);
 
-        // Fetch existing upfront receipt details if any (robustly query allocations & receipt)
+        // Fetch active allocations & receipts to distinguish 1-to-1 upfront receipt vs multi/shared receipts
         let existingReceipt: any = null;
+        let externalOrMulti = false;
         try {
           const { data: allocations } = await supabase
             .from('receipt_allocations')
             .select('amount, receipt_id')
-            .eq('invoice_id', editInvoiceId);
+            .eq('invoice_id', editInvoiceId)
+            .is('deleted_at', null);
 
-          if (allocations && allocations.length > 0 && allocations[0].receipt_id) {
-            const { data: rcpt } = await supabase
-              .from('receipts')
-              .select('id, mode, bank_account_id, amount')
-              .eq('id', allocations[0].receipt_id)
-              .maybeSingle();
+          if (allocations && allocations.length > 1) {
+            externalOrMulti = true;
+          } else if (allocations && allocations.length === 1 && allocations[0].receipt_id) {
+            const singleAlloc = allocations[0];
+            const [{ data: rcpt }, { data: siblingAllocs }] = await Promise.all([
+              supabase
+                .from('receipts')
+                .select('id, mode, bank_account_id, amount, kind, unallocated_amount')
+                .eq('id', singleAlloc.receipt_id)
+                .is('deleted_at', null)
+                .maybeSingle(),
+              supabase
+                .from('receipt_allocations')
+                .select('id')
+                .eq('receipt_id', singleAlloc.receipt_id)
+                .neq('invoice_id', editInvoiceId)
+                .is('deleted_at', null)
+                .limit(1),
+            ]);
+
             if (rcpt) {
               existingReceipt = rcpt;
+              if (
+                (siblingAllocs && siblingAllocs.length > 0) ||
+                rcpt.kind !== 'INVOICE_PAYMENT' ||
+                Number(rcpt.unallocated_amount || 0) > 0 ||
+                Math.abs(Number(rcpt.amount || 0) - Number(singleAlloc.amount || 0)) > 0.005
+              ) {
+                externalOrMulti = true;
+              }
             }
           }
         } catch (e) {
@@ -414,6 +444,9 @@ export const NewBillPage: React.FC = () => {
         }
 
         if (!isMounted) return;
+
+        setHasExternalOrMultiPayments(externalOrMulti);
+        setLockedPaidAmount(Number(inv.paid_amount || 0));
 
         setEditingInvoiceNumber(inv.number);
         setInvoiceDate(inv.invoice_date);
@@ -457,6 +490,8 @@ export const NewBillPage: React.FC = () => {
           setItems(
             rawItems.map((it: any) => ({
               id: it.id,
+              dbId: it.id,
+              lockedJob: lockedJobItemIds.has(it.id),
               service_id: it.service_id,
               description: it.description || '',
               particular: it.applicant_name || '',
@@ -853,6 +888,7 @@ export const NewBillPage: React.FC = () => {
             }
 
             return {
+              id: it.dbId || undefined,
               service_id: resolvedServiceId,
               description: it.description.trim(),
               quantity: parseFloat(it.quantity || '1'),
@@ -881,7 +917,9 @@ export const NewBillPage: React.FC = () => {
           };
         }
 
-        if (paidNow && parseFloat(paidNow) > 0) {
+        if (editInvoiceId && hasExternalOrMultiPayments) {
+          // Shared / multi-receipt payments remain untouched cleanly in update_invoice
+        } else if (paidNow && parseFloat(paidNow) > 0) {
           let bankIdToUse = selectedBankId;
           if (paymentMode !== 'CASH' && !bankIdToUse && bankAccounts.length > 0) {
             bankIdToUse = bankAccounts[0].id;
@@ -923,6 +961,7 @@ export const NewBillPage: React.FC = () => {
           });
           if (error) throw error;
 
+          if (business?.id) invalidatePageCache(`${business.id}:`);
           idempotencyKeyRef.current = generateIdempotencyKey('bill');
           showToast(`Bill #${editingInvoiceNumber || ''} updated successfully!`, 'success');
           navigate('/bills');
@@ -1501,7 +1540,7 @@ export const NewBillPage: React.FC = () => {
                               onAdvanceFocus={() => document.getElementById(`item-qty-mob-${item.id}`)?.focus()}
                             />
                           </div>
-                          {items.length > 1 && (
+                          {items.length > 1 && !item.lockedJob && (
                             <button
                               type="button"
                               onClick={() => handleRemoveItem(item.id)}
@@ -1666,7 +1705,7 @@ export const NewBillPage: React.FC = () => {
                           <span className="font-bold text-[15px] text-[#0F172A] tabular-nums text-right truncate">
                             {formatINR(lineAmt)}
                           </span>
-                          {items.length > 1 && (
+                          {items.length > 1 && !item.lockedJob && (
                             <button
                               type="button"
                               onClick={() => handleRemoveItem(item.id)}
@@ -1698,19 +1737,29 @@ export const NewBillPage: React.FC = () => {
                         {/* Fixed-size iOS-style Job ON/OFF toggle button - spacious & no cutoff */}
                         <button
                           type="button"
+                          disabled={Boolean(item.lockedJob)}
                           onClick={() => {
+                            if (item.lockedJob) return;
                             if (isJob) {
                               handleUpdateItem(item.id, { create_job: false });
                             } else {
                               handleUpdateItem(item.id, { create_job: true });
                             }
                           }}
-                          className={`h-10 w-[136px] shrink-0 px-3 rounded-xl border flex items-center justify-between text-[12px] font-semibold shadow-2xs transition-all cursor-pointer select-none ${
-                            isJob
-                              ? 'border-[#0F766E]/30 bg-white text-[#0F766E] hover:bg-[#F0FDF9]'
-                              : 'border-[#E2E8F0] bg-white text-[#64748B] hover:border-[#CBD5E1] hover:bg-[#F8FAFC]'
+                          className={`h-10 w-[136px] shrink-0 px-3 rounded-xl border flex items-center justify-between text-[12px] font-semibold shadow-2xs transition-all select-none ${
+                            item.lockedJob
+                              ? 'opacity-70 cursor-not-allowed border-[#0F766E]/30 bg-white text-[#0F766E]'
+                              : isJob
+                              ? 'cursor-pointer border-[#0F766E]/30 bg-white text-[#0F766E] hover:bg-[#F0FDF9]'
+                              : 'cursor-pointer border-[#E2E8F0] bg-white text-[#64748B] hover:border-[#CBD5E1] hover:bg-[#F8FAFC]'
                           }`}
-                          title={isJob ? 'Job tracking is ON — click to switch OFF' : 'Job tracking is OFF — click to switch ON'}
+                          title={
+                            item.lockedJob
+                              ? 'Job already has progress — job tracking kept active'
+                              : isJob
+                              ? 'Job tracking is ON — click to switch OFF'
+                              : 'Job tracking is OFF — click to switch ON'
+                          }
                         >
                           <div className="flex items-center gap-1.5 shrink-0">
                             <Briefcase className={`w-3.5 h-3.5 shrink-0 ${isJob ? 'text-[#0F766E]' : 'text-[#94A3B8]'}`} />
@@ -1803,6 +1852,12 @@ export const NewBillPage: React.FC = () => {
               <h2 className="text-[15px] font-bold text-[#0F172A]">Payment</h2>
 
               {/* Payment Mode Pills */}
+              {editInvoiceId && hasExternalOrMultiPayments ? (
+                <div className="p-3.5 rounded-xl bg-[#EAF2F1] text-[#0F766E] text-xs font-medium leading-relaxed">
+                  Already paid <strong>{formatINR(lockedPaidAmount)}</strong> across Money Receipts / Advance. You can freely edit spelling, items, customer, dates, and notes above; edit individual receipts from <strong>Money → Receipts</strong>.
+                </div>
+              ) : (
+                <>
               <div className="flex items-center gap-2 flex-wrap">
                 {PAYMENT_MODES.map((m) => {
                   const isSelected = paymentMode === m.id;
@@ -1814,7 +1869,7 @@ export const NewBillPage: React.FC = () => {
                       className={`px-4 py-2 rounded-xl text-[13px] font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
                         isSelected
                           ? 'bg-white border-2 border-[#0F766E] text-[#0F766E] font-semibold shadow-2xs'
-                          : 'bg-[#EEF0F3] border-2 border-transparent text-[#64748B] hover:bg-[#E5E8ED] hover:text-[#0F172A]'
+                          : 'bg-[#EEF0F3] border-2 border-transparent text-[#64748B] hover:bg-[#E5E8ED] hover:text-[#0F766E]'
                       }`}
                     >
                       {isSelected && <Check className="w-3.5 h-3.5 text-[#0F766E] stroke-[3]" />}
@@ -1882,6 +1937,8 @@ export const NewBillPage: React.FC = () => {
                   )}
                 </div>
               </div>
+                </>
+              )}
 
               {/* Dates: Date & Due Date side by side */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">

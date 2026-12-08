@@ -243,6 +243,11 @@ export const NewVendorBillSheet: React.FC<NewVendorBillSheetProps> = ({
       return;
     }
 
+    if (editingBill && parsedAmt < Number(editingBill.paid_amount || 0)) {
+      setErrorMsg(`Bill amount cannot be less than already-paid amount (₹${editingBill.paid_amount}).`);
+      return;
+    }
+
     if (dueDate && billDate && dueDate < billDate) {
       setErrorMsg('Due date cannot be earlier than bill date.');
       return;
@@ -335,6 +340,12 @@ export const NewVendorBillSheet: React.FC<NewVendorBillSheetProps> = ({
         className="border-0 shadow-[0_8px_30px_rgba(0,0,0,0.1)]"
       >
         <form onSubmit={handleSubmit} className="space-y-4 pb-4">
+          {editingBill && Number(editingBill.paid_amount || 0) > 0 && (
+            <div className="p-3 rounded-xl bg-[#EAF2F1] text-[#0F766E] text-xs font-medium leading-relaxed">
+              Already paid <strong>₹{editingBill.paid_amount}</strong> against this bill. You can fix spelling, ref #, dates, notes, or update bill total (minimum ₹{editingBill.paid_amount}).
+            </div>
+          )}
+
           {!editingBill && (
             <div className="flex justify-end">
               <button

@@ -107,6 +107,7 @@ export const NewPaymentModal: React.FC<NewPaymentModalProps> = ({
       setMode(paymentToEdit.mode || 'CASH');
       setDescription(paymentToEdit.description || '');
       setPaymentDate(paymentToEdit.payment_date || new Date().toISOString().split('T')[0]);
+      setReference(paymentToEdit.reference || '');
       setNotes(paymentToEdit.notes || '');
       setSelectedBankId(paymentToEdit.bank_account_id || '');
     } else {
@@ -164,9 +165,9 @@ export const NewPaymentModal: React.FC<NewPaymentModalProps> = ({
       const selectedBank = bankAccounts.find((b) => b.id === selectedBankId);
 
       if (paymentToEdit) {
-        const { error } = await supabase
-          .from('payments')
-          .update({
+        const { error } = await supabase.rpc('update_vendor_payment', {
+          payload: {
+            id: paymentToEdit.id,
             vendor_id: vendorToUse.id,
             amount: amtNum,
             mode,
@@ -174,10 +175,10 @@ export const NewPaymentModal: React.FC<NewPaymentModalProps> = ({
             description: description.trim(),
             bank_account_id: ['BANK', 'UPI', 'CARD', 'CHEQUE'].includes(mode) ? selectedBankId || null : null,
             bank_name: ['BANK', 'UPI', 'CARD', 'CHEQUE'].includes(mode) ? selectedBank?.bank_name || null : null,
-            notes: notes.trim() ? (reference ? `${notes.trim()} (Ref: ${reference.trim()})` : notes.trim()) : (reference ? `Ref: ${reference.trim()}` : null),
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', paymentToEdit.id);
+            reference: reference.trim() || null,
+            notes: notes.trim() || null,
+          },
+        });
 
         if (error) throw error;
         showToast('Vendor payment updated successfully', 'success');

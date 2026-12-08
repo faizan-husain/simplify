@@ -26,6 +26,7 @@ import { Avatar } from '../ui/Avatar';
 import { Kbd } from '../ui/Kbd';
 import { CommandPalette } from './CommandPalette';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
+import { RightShortcutBar } from './RightShortcutBar';
 import { useKeyboardShortcuts } from '../../context/KeyboardShortcutContext';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { MobileProfileSheet } from '../mobile/MobileProfileSheet';
@@ -57,7 +58,7 @@ export const Layout: React.FC = () => {
     if (pathname.startsWith('/staff')) return 'Staff & Commission';
     if (pathname.startsWith('/settings')) return 'Settings';
     if (pathname.startsWith('/profile')) return 'My Profile';
-    if (pathname.startsWith('/deleted')) return 'Recently Deleted';
+    if (pathname.startsWith('/recently-deleted') || pathname.startsWith('/deleted')) return 'Recently Deleted';
     return 'Back';
   };
 
@@ -616,6 +617,9 @@ export const Layout: React.FC = () => {
           </nav>
         )}
       </main>
+
+      {/* 3. Right Compact Shortcut Bar (Icon-only, collapsible & re-openable from bottom icon) */}
+      <RightShortcutBar />
 
       {/* Mobile Profile & Quick Settings Bottom Sheet */}
       <MobileProfileSheet
