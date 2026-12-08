@@ -48,11 +48,59 @@ describe('ServiceSearchInput Component', () => {
     expect(container.querySelector('datalist')).toBeNull();
   });
 
+  it('does NOT open dropdown when clicking/focusing empty input; opens only after typing', () => {
+    const onTextChange = vi.fn();
+    const { rerender } = render(
+      <ServiceSearchInput
+        inputId="item-1"
+        value=""
+        services={mockServices}
+        isJob={true}
+        onTextChange={onTextChange}
+        onSelectService={vi.fn()}
+        onAdvanceFocus={vi.fn()}
+      />
+    );
+
+    const input = screen.getByRole('combobox');
+    fireEvent.focus(input);
+    expect(screen.queryByText('Passport')).toBeNull();
+
+    fireEvent.change(input, { target: { value: 'p' } });
+    rerender(
+      <ServiceSearchInput
+        inputId="item-1"
+        value="p"
+        services={mockServices}
+        isJob={true}
+        onTextChange={onTextChange}
+        onSelectService={vi.fn()}
+        onAdvanceFocus={vi.fn()}
+      />
+    );
+    expect(screen.getByText('Passport')).toBeTruthy();
+    expect(screen.getByText('Pan Card')).toBeTruthy();
+  });
+
   it('selects top matching real service on Tab and advances focus to Qty', () => {
     const onSelectService = vi.fn();
     const onAdvanceFocus = vi.fn();
 
-    render(
+    const { rerender } = render(
+      <ServiceSearchInput
+        inputId="item-1"
+        value=""
+        services={mockServices}
+        isJob={false}
+        onTextChange={vi.fn()}
+        onSelectService={onSelectService}
+        onAdvanceFocus={onAdvanceFocus}
+      />
+    );
+
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'p' } });
+    rerender(
       <ServiceSearchInput
         inputId="item-1"
         value="p"
@@ -63,9 +111,6 @@ describe('ServiceSearchInput Component', () => {
         onAdvanceFocus={onAdvanceFocus}
       />
     );
-
-    const input = screen.getByRole('combobox');
-    fireEvent.focus(input);
 
     // ArrowDown moves highlight from Pan Card (0) to Passport (1), Tab selects Passport
     fireEvent.keyDown(input, { key: 'ArrowDown' });
@@ -78,7 +123,21 @@ describe('ServiceSearchInput Component', () => {
 
   it('selects highlighted service on mouseDown click cleanly', () => {
     const onSelectService = vi.fn();
-    render(
+    const { rerender } = render(
+      <ServiceSearchInput
+        inputId="item-1"
+        value=""
+        services={mockServices}
+        isJob={false}
+        onTextChange={vi.fn()}
+        onSelectService={onSelectService}
+        onAdvanceFocus={vi.fn()}
+      />
+    );
+
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'pass' } });
+    rerender(
       <ServiceSearchInput
         inputId="item-1"
         value="pass"
@@ -89,9 +148,6 @@ describe('ServiceSearchInput Component', () => {
         onAdvanceFocus={vi.fn()}
       />
     );
-
-    const input = screen.getByRole('combobox');
-    fireEvent.focus(input);
 
     const option = screen.getByText('Passport').closest('button')!;
     fireEvent.mouseDown(option);

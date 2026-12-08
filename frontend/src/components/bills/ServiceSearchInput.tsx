@@ -38,9 +38,11 @@ export const ServiceSearchInput: React.FC<ServiceSearchInputProps> = ({
   const [hasNavigated, setHasNavigated] = useState(false);
 
   const matches = useMemo(
-    () => rankServicesForQuery(services, value),
+    () => (value.trim().length > 0 ? rankServicesForQuery(services, value) : []),
     [services, value]
   );
+
+  const isDropdownVisible = open && value.trim().length > 0;
 
   useEffect(() => {
     setHighlightedIndex(0);
@@ -75,6 +77,7 @@ export const ServiceSearchInput: React.FC<ServiceSearchInputProps> = ({
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown') {
+      if (value.trim().length === 0) return;
       e.preventDefault();
       if (!open) {
         setOpen(true);
@@ -87,6 +90,7 @@ export const ServiceSearchInput: React.FC<ServiceSearchInputProps> = ({
     }
 
     if (e.key === 'ArrowUp') {
+      if (value.trim().length === 0) return;
       e.preventDefault();
       if (!open) {
         setOpen(true);
@@ -151,7 +155,7 @@ export const ServiceSearchInput: React.FC<ServiceSearchInputProps> = ({
           name={`svc_lookup_${inputId}`}
           type="text"
           role="combobox"
-          aria-expanded={open}
+          aria-expanded={isDropdownVisible}
           aria-autocomplete="list"
           autoComplete="off"
           autoCorrect="off"
@@ -162,7 +166,6 @@ export const ServiceSearchInput: React.FC<ServiceSearchInputProps> = ({
           placeholder={placeholder}
           value={value}
           onFocus={() => {
-            setOpen(true);
             setHighlightedIndex(0);
             setHasNavigated(false);
           }}
@@ -172,8 +175,9 @@ export const ServiceSearchInput: React.FC<ServiceSearchInputProps> = ({
           }}
           onKeyDown={handleKeyDown}
           onChange={(e) => {
-            onTextChange(e.target.value);
-            setOpen(true);
+            const nextVal = e.target.value;
+            onTextChange(nextVal);
+            setOpen(nextVal.trim().length > 0);
             setHighlightedIndex(0);
           }}
           className={`w-full ${heightCls} ${leftPadCls} pr-3 rounded-xl border bg-white font-medium text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none transition-colors shadow-2xs ${
@@ -184,7 +188,7 @@ export const ServiceSearchInput: React.FC<ServiceSearchInputProps> = ({
         />
       </div>
 
-      {open && (
+      {isDropdownVisible && (
         <div
           ref={listRef}
           className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-2xl border border-slate-200/80 shadow-[0_12px_32px_rgba(15,23,42,0.14)] max-h-64 overflow-y-auto p-1.5 space-y-0.5"
