@@ -9,6 +9,7 @@ import { getErrorMessage } from '../i18n';
 import { Button } from '../components/ui/Button';
 import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../context/AuthContext';
+import { useOnSync } from '../hooks/useRealtimeSync';
 import { JobDetailModal } from '../components/jobs/JobDetailModal';
 import { ConfigurePayTypeModal } from '../components/staff/ConfigurePayTypeModal';
 import { PayStaffModal } from '../components/staff/PayStaffModal';
@@ -143,9 +144,9 @@ export const StaffDetailPage: React.FC = () => {
   };
 
   // Load full entries, payouts, and salary months
-  const loadDrilldown = async () => {
+  const loadDrilldown = async (silent = false) => {
     if (!id) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const dateRange = getPeriodDates(period);
       const { data, error } = await supabase.rpc('staff_commission', {
@@ -161,7 +162,7 @@ export const StaffDetailPage: React.FC = () => {
       }
 
       // Load full monthly & FY earnings history statement
-      setLoadingHistory(true);
+      if (!silent) setLoadingHistory(true);
       try {
         const { data: histData, error: histError } = await supabase.rpc('staff_earnings_history', {
           p_staff_id: id,
@@ -188,6 +189,11 @@ export const StaffDetailPage: React.FC = () => {
   useEffect(() => {
     loadDrilldown();
   }, [id, period]);
+
+  useOnSync(() => {
+    loadStaffInfo();
+    loadDrilldown(true);
+  }, ['jobs', 'job_steps', 'commission_entries', 'staff_payouts', 'members', 'invoices']);
 
   const compType = (
     commissionData.compensation_type ||

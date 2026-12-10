@@ -7,6 +7,7 @@ import { formatINR } from '../lib/money';
 import { formatDate, formatInputDate } from '../lib/dates';
 import { getErrorMessage } from '../i18n';
 import { useAuth } from '../context/AuthContext';
+import { useOnSync } from '../hooks/useRealtimeSync';
 import { useToast } from '../components/ui/Toast';
 import { PayStaffModal } from '../components/staff/PayStaffModal';
 import { ConfigurePayTypeModal } from '../components/staff/ConfigurePayTypeModal';
@@ -177,7 +178,7 @@ export const StaffCommissionPage: React.FC = () => {
         }
 
         // 3. Load full monthly & FY earnings history report
-        if (!cached?.earningsHistory) setLoadingHistory(true);
+        if (!silent && !cached?.earningsHistory) setLoadingHistory(true);
         try {
           const { data: histData, error: histError } = await supabase.rpc('staff_earnings_history', {
             p_staff_id: member.id,
@@ -210,6 +211,10 @@ export const StaffCommissionPage: React.FC = () => {
     );
     loadData(Boolean(getPageCache(cacheKey)));
   }, [period, isStaff, member?.id, business?.id]);
+
+  useOnSync(() => {
+    loadData(true);
+  }, ['jobs', 'job_steps', 'commission_entries', 'staff_payouts', 'members', 'invoices']);
 
   const handleOpenPay = (st?: any) => {
     setTargetStaffForPayout(st || null);

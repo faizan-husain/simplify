@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeIndianMobile, formatMobileDisplay, toWhatsAppNumber } from '../phone';
+import { getLedgerPeriodBounds } from '../dates';
 import { getErrorMessage } from '../../i18n';
-import { buildCustomerLedgerStatementProps, buildVendorLedgerStatementProps } from '../../components/documents/pdf/templates/StatementPdf';
+import { buildCustomerLedgerStatementProps, buildVendorLedgerStatementProps, StatementPdf } from '../../components/documents/pdf/templates/StatementPdf';
+import { formatDate } from '../dates';
 import { buildReportSpec } from '../../components/documents/pdf/templates/ReportPdf';
 
 describe('Vendor Phone Normalization & WhatsApp Formatting', () => {
@@ -62,7 +64,7 @@ describe('Vendor Statement & Report PDF Builders', () => {
     expect(props.partySub).toContain('Surat');
     expect(props.kpis).toHaveLength(4);
     expect(props.kpis[2].label).toBe('Payable Due');
-    expect(props.sections[0].rows).toHaveLength(1);
+    expect(props.sections[0].rows.map((r: any) => r.entry_type)).toEqual(['OPENING_BALANCE', 'BILL', 'CLOSING_BALANCE']);
   });
 
   it('builds Vendor Ledger report PDF with payable & advance columns', () => {
@@ -140,7 +142,13 @@ describe('Vendor Statement & Report PDF Builders', () => {
       ],
     });
 
-    expect(vendorProps.sections[0].rows.map((r: any) => r.ref_no)).toEqual(['VB-0001', 'VB-0002', 'VP-0001']);
+    expect(vendorProps.sections[0].rows.map((r: any) => r.ref_no)).toEqual([
+      'OPENING',
+      'VB-0001',
+      'VB-0002',
+      'VP-0001',
+      'CLOSING',
+    ]);
 
     const custProps = buildCustomerLedgerStatementProps({
       business: { name: 'Simplify Shop' },
@@ -155,6 +163,135 @@ describe('Vendor Statement & Report PDF Builders', () => {
       ],
     });
 
-    expect(custProps.sections[0].rows.map((r: any) => r.type)).toEqual(['OPENING_BALANCE', 'INVOICE', 'RECEIPT']);
+    expect(custProps.sections[0].rows.map((r: any) => r.type)).toEqual([
+      'OPENING_BALANCE',
+      'INVOICE',
+      'RECEIPT',
+      'CLOSING_BALANCE',
+    ]);
+  });
+
+  it('includes multi-item breakdown and small discount info on Vendor Ledger PDF bill rows', () => {
+    const props = buildVendorLedgerStatementProps({
+      business: { name: 'Simplify Shop' },
+      vendor: { name: 'Kamal Vcard', mobile: '9876543210' },
+      periodLabel: 'Dec 2026',
+      fromDate: '2026-12-01',
+      toDate: '2026-12-31',
+      summary: { opening_balance: 500, closing_balance: 1400, total_billed: 900, total_paid: 0, total_payable: 1400, advance_balance: 0 },
+      payments: [],
+      bills: [
+        {
+          id: 'vb-multi-1',
+          number: 'VB-0009',
+          description: 'PVC Cards, Lanyards',
+          subtotal: 1000,
+          discount_type: 'PERCENT',
+          discount_value: 10,
+          discount_amount: 100,
+          amount: 900,
+          items: [
+            { id: 'i1', description: 'PVC Cards', quantity: 2, rate: 400, amount: 800 },
+            { id: 'i2', description: 'Lanyards', quantity: 10, rate: 20, amount: 200 },
+          ],
+        },
+      ],
+      entries: [
+        {
+          id: 'vb-multi-1',
+          txn_date: '2026-12-09',
+          entry_type: 'BILL',
+          ref_no: 'VB-0009',
+          description: 'PVC Cards, Lanyards',
+          debit_payable: 900,
+          credit_payable: 0,
+          cash_paid: 0,
+          running_balance: 1400,
+        },
+      ],
+    });
+
+    const rows = props.sections[0].rows;
+    expect(rows[0]).toMatchObject({ entry_type: 'OPENING_BALANCE', txn_date: '2026-12-01', running_balance: 500 });
+    expect(rows[2]).toMatchObject({ entry_type: 'CLOSING_BALANCE', txn_date: '2026-12-31', running_balance: 1400 });
+
+    const cols = props.sections[0].columns;
+    const descCol = cols.find((c) => c.key === 'description')!;
+    const billedCol = cols.find((c) => c.key === 'debit_payable')!;
+    const row = rows[1];
+
+    const particularsMain = descCol.format?.(row, 1) || '';
+    expect(particularsMain).not.toContain('Items');
+    expect(particularsMain).toContain('1. PVC Cards');
+    expect(particularsMain).toContain('₹800');
+    expect(particularsMain).toContain('2. Lanyards');
+    expect(particularsMain).toContain('₹200');
+    expect(particularsMain).not.toContain('×');
+    expect(descCol.renderCell?.(row, { fontSize: 7.5 })).toBeTruthy();
+
+    expect(billedCol.format?.(row, 1)).toBe('₹900');
+    expect(billedCol.subText?.(row)).toBe('Disc -₹100');
+  });
+
+  it('computes accurate local Today, Month, This FY, All Time, and Custom date period bounds with closing date rules', () => {
+    const sampleDate = new Date(2026, 11, 10, 0, 15, 0); // 10 Dec 2026 00:15 local time
+    expect(getLedgerPeriodBounds('TODAY', null, null, sampleDate)).toEqual({
+      fromDate: '2026-12-10',
+      toDate: '2026-12-10',
+      closingDate: '2026-12-10',
+      label: 'Today (10 Dec 2026)',
+    });
+    expect(getLedgerPeriodBounds('MONTH', null, null, sampleDate)).toEqual({
+      fromDate: '2026-12-01',
+      toDate: '2026-12-31',
+      closingDate: '2026-12-10',
+      label: 'This Month (Dec 2026)',
+    });
+    expect(getLedgerPeriodBounds('YEAR', null, null, sampleDate)).toEqual({
+      fromDate: '2026-04-01',
+      toDate: '2027-03-31',
+      closingDate: '2026-12-10',
+      label: 'FY 2026-27',
+    });
+    expect(getLedgerPeriodBounds('ALL', null, null, sampleDate)).toEqual({
+      fromDate: null,
+      toDate: null,
+      closingDate: '2026-12-10',
+      label: 'All Time',
+    });
+    // Custom with both start & end selected -> opening=start, closing=end
+    expect(getLedgerPeriodBounds('CUSTOM', '2026-10-01', '2026-10-15', sampleDate)).toEqual({
+      fromDate: '2026-10-01',
+      toDate: '2026-10-15',
+      closingDate: '2026-10-15',
+      label: '01 Oct 2026 – 15 Oct 2026',
+    });
+    // Custom with start only & no end -> opening=start, closing=current date
+    expect(getLedgerPeriodBounds('CUSTOM', '2026-10-01', '', sampleDate)).toEqual({
+      fromDate: '2026-10-01',
+      toDate: null,
+      closingDate: '2026-12-10',
+      label: '01 Oct 2026 – 10 Dec 2026',
+    });
+  });
+
+  it('displays current date in StatementPdf header Date instead of Statement Period label', () => {
+    const props = buildVendorLedgerStatementProps({
+      business: { name: 'Simplify Shop' },
+      vendor: { name: 'Kamal Vcard', mobile: '9876543210' },
+      periodLabel: 'FY 2026-27',
+      summary: { total_billed: 0, total_paid: 0, total_payable: 0, advance_balance: 0 },
+      payments: [],
+      entries: [],
+    });
+
+    const docEl = StatementPdf({ ...props }) as any;
+    const pageChildren = docEl.props.children.props.children;
+    const docHeader = pageChildren.find((c: any) => c?.props?.docNumber === 'Kamal Vcard');
+    const infoCard = pageChildren.find((c: any) => c?.props?.rightLabel === 'Statement Period');
+
+    expect(docHeader.props.dateText).toBe(formatDate(new Date()));
+    expect(docHeader.props.dateText).not.toBe('FY 2026-27');
+    expect(infoCard.props.rightValue).toBe('FY 2026-27');
   });
 });

@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { Outlet, NavLink, useNavigate, useLocation, Navigate } from 'react-router-dom';
 import {
   LayoutDashboard,
-  PlusCircle,
   FileText,
   Briefcase,
   IndianRupee,
@@ -14,6 +13,7 @@ import {
   Search,
   Settings,
   ChevronDown,
+  ChevronRight,
   ChevronLeft,
   Users,
   Sparkles,
@@ -94,6 +94,77 @@ export const Layout: React.FC = () => {
   useEffect(() => {
     localStorage.setItem('simplify_sidebar_collapsed', String(isCollapsed));
   }, [isCollapsed]);
+
+  type SidebarSubItem = {
+    to: string;
+    label: string;
+    danger?: boolean;
+  };
+  type SidebarGroupKey = 'money' | 'jobs' | 'reports' | 'more';
+  type SidebarNavItem = {
+    to: string;
+    label: string;
+    icon: any;
+    exact?: boolean;
+    groupKey?: SidebarGroupKey;
+    children?: SidebarSubItem[];
+    quickAction?: { to: string; label: string };
+  };
+
+  const resolveActiveGroup = (pathname: string): SidebarGroupKey | null => {
+    if (pathname.startsWith('/money')) return 'money';
+    if (pathname.startsWith('/jobs')) return 'jobs';
+    if (pathname.startsWith('/reports')) return 'reports';
+    if (
+      pathname.startsWith('/more') ||
+      pathname.startsWith('/customers') ||
+      pathname.startsWith('/vendors') ||
+      pathname.startsWith('/services') ||
+      pathname.startsWith('/staff') ||
+      pathname.startsWith('/recently-deleted')
+    ) {
+      return 'more';
+    }
+    return null;
+  };
+
+  const [expandedGroup, setExpandedGroup] = useState<SidebarGroupKey | null>(() =>
+    resolveActiveGroup(location.pathname)
+  );
+  const [hoveredCollapsedItem, setHoveredCollapsedItem] = useState<{
+    item: SidebarNavItem;
+    top: number;
+    left: number;
+  } | null>(null);
+  const hoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearHoverCloseTimer = () => {
+    if (hoverCloseTimerRef.current) {
+      clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+  };
+
+  const scheduleHoverClose = () => {
+    clearHoverCloseTimer();
+    hoverCloseTimerRef.current = setTimeout(() => {
+      setHoveredCollapsedItem(null);
+    }, 120);
+  };
+
+  useEffect(() => {
+    const activeGroup = resolveActiveGroup(location.pathname);
+    setExpandedGroup(activeGroup);
+    setHoveredCollapsedItem(null);
+  }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    if (!isCollapsed) {
+      setHoveredCollapsedItem(null);
+    }
+  }, [isCollapsed]);
+
+  useEffect(() => () => clearHoverCloseTimer(), []);
 
   // Detect virtual keyboard to hide nav
   useEffect(() => {
@@ -200,16 +271,49 @@ export const Layout: React.FC = () => {
     if (to === '/profile') {
       return location.pathname.startsWith('/profile');
     }
+    if (to === '/more') {
+      return (
+        location.pathname.startsWith('/more') ||
+        location.pathname.startsWith('/customers') ||
+        location.pathname.startsWith('/vendors') ||
+        location.pathname.startsWith('/services') ||
+        location.pathname.startsWith('/staff') ||
+        location.pathname.startsWith('/recently-deleted')
+      );
+    }
     if (exact) return location.pathname === to;
     return location.pathname.startsWith(to);
   };
 
-  // Vertical navigation items (Tailored per role: Staff has dedicated "My Dashboard" experience)
-  const navItems = isStaff
+  const isSubItemActive = (subTo: string): boolean => {
+    const [subPath, subQuery] = subTo.split('?');
+    if (subPath === '/staff') {
+      return location.pathname.startsWith('/staff');
+    }
+    if (!location.pathname.startsWith(subPath)) return false;
+    if (!subQuery) return true;
+    const targetParams = new URLSearchParams(subQuery);
+    const currentParams = new URLSearchParams(location.search);
+    const targetTab = targetParams.get('tab');
+    const currentTab = currentParams.get('tab');
+
+    if (subPath === '/money') {
+      return (currentTab || 'dues') === targetTab;
+    }
+    if (subPath === '/jobs') {
+      return (currentTab || 'CURRENT').toUpperCase() === (targetTab || '').toUpperCase();
+    }
+    if (subPath === '/reports') {
+      return (currentTab || 'pnl') === targetTab;
+    }
+    return currentTab === targetTab;
+  };
+
+  // Vertical navigation items (Desktop sidebar supports Zoho Books-style expandable submenus & collapsed hover flyouts; Mobile remains untouched)
+  const navItems: SidebarNavItem[] = isStaff
     ? [
       { to: '/', label: t('nav.my_dashboard'), icon: LayoutDashboard, exact: true },
-      { to: '/bills/new', label: t('nav.new_bill'), icon: PlusCircle, exact: true },
-      { to: '/bills', label: t('nav.bills'), icon: FileText },
+      { to: '/bills', label: t('nav.bills'), icon: FileText, quickAction: { to: '/bills/new', label: t('nav.new_bill') } },
       ...(business?.job_management_enabled
         ? [{ to: '/jobs', label: t('nav.jobs'), icon: Briefcase }]
         : []),
@@ -219,14 +323,70 @@ export const Layout: React.FC = () => {
     ]
     : [
       { to: '/', label: t('nav.home'), icon: LayoutDashboard, exact: true },
-      { to: '/bills/new', label: t('nav.new_bill'), icon: PlusCircle, exact: true },
-      { to: '/bills', label: t('nav.bills'), icon: FileText },
-      { to: '/money', label: t('nav.money'), icon: IndianRupee },
+      { to: '/bills', label: t('nav.bills'), icon: FileText, quickAction: { to: '/bills/new', label: t('nav.new_bill') } },
+      {
+        to: '/money',
+        label: t('nav.money'),
+        icon: IndianRupee,
+        groupKey: 'money',
+        children: [
+          { to: '/money?tab=dues', label: 'Dues' },
+          { to: '/money?tab=receipts', label: 'Receipts (IN)' },
+          { to: '/money?tab=payments', label: 'Payments (OUT)' },
+          { to: '/money?tab=bank', label: 'Cash & Bank' },
+          { to: '/money?tab=expenses', label: 'Expenses' },
+          { to: '/money?tab=loans', label: 'Loans' },
+        ],
+      },
       ...(business?.job_management_enabled
-        ? [{ to: '/jobs', label: t('nav.jobs'), icon: Briefcase }]
+        ? [
+          {
+            to: '/jobs',
+            label: t('nav.jobs'),
+            icon: Briefcase,
+            groupKey: 'jobs' as SidebarGroupKey,
+            children: [
+              { to: '/jobs?tab=CURRENT', label: 'Current Queue' },
+              { to: '/jobs?tab=DUE', label: 'Late Jobs' },
+              { to: '/jobs?tab=YELLOW', label: 'Yellow Box' },
+              { to: '/jobs?tab=RED', label: 'Red Box' },
+              { to: '/jobs?tab=COMPLETED', label: 'Completed' },
+            ],
+          },
+        ]
         : []),
-      { to: '/reports', label: t('nav.reports'), icon: BarChart3 },
-      { to: '/more', label: t('nav.more'), icon: Menu },
+      {
+        to: '/reports',
+        label: t('nav.reports'),
+        icon: BarChart3,
+        groupKey: 'reports',
+        children: [
+          { to: '/reports?tab=pnl', label: 'P&L' },
+          { to: '/reports?tab=ledger', label: 'Ledgers' },
+          { to: '/reports?tab=cash_bank', label: 'Cash & Bank' },
+          { to: '/reports?tab=invoices', label: 'Bills' },
+          { to: '/reports?tab=receipts', label: 'Receipts' },
+          { to: '/reports?tab=payments', label: 'Payments' },
+          { to: '/reports?tab=expenses', label: 'Expenses' },
+          { to: '/reports?tab=outstanding', label: 'Dues' },
+          { to: '/reports?tab=loans', label: 'Loans' },
+          { to: '/reports?tab=jobs', label: 'Jobs' },
+          { to: '/reports?tab=commission', label: 'Commission' },
+        ],
+      },
+      {
+        to: '/more',
+        label: t('nav.more'),
+        icon: Menu,
+        groupKey: 'more',
+        children: [
+          { to: '/customers', label: t('customers.title') },
+          { to: '/vendors', label: t('vendors.title') },
+          { to: '/services', label: 'Services & Job Types' },
+          { to: '/staff', label: t('staff.title') },
+          { to: '/recently-deleted', label: t('settings.recently_deleted'), danger: true },
+        ],
+      },
     ];
 
   // Mobile bottom bar items (Clean, balanced short labels for mobile bottom bar)
@@ -283,26 +443,114 @@ export const Layout: React.FC = () => {
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = isCurrentActive(item.to, item.exact);
+          const hasChildren = Boolean(item.children && item.children.length > 0 && item.groupKey);
+          const isExpanded = hasChildren && expandedGroup === item.groupKey;
+
+          if (hasChildren && item.groupKey) {
+            const gKey = item.groupKey;
+            return (
+              <div key={item.to} className="space-y-0.5">
+                <button
+                  type="button"
+                  aria-expanded={isExpanded}
+                  onClick={() => setExpandedGroup(isExpanded ? null : gKey)}
+                  className={clsx(
+                    'w-full group flex items-center gap-3 px-3 h-[42px] rounded-xl text-[14px] transition-all duration-150 select-none cursor-pointer',
+                    active
+                      ? 'bg-[#F3F6F5] text-[#0F766E] font-medium'
+                      : 'text-[#4B5563] hover:text-text hover:bg-[#F3F4F6] font-normal'
+                  )}
+                >
+                  <Icon
+                    className={clsx(
+                      'w-4 h-4 flex-shrink-0 transition-colors',
+                      active ? 'text-[#0F766E]' : 'text-[#6B7280] group-hover:text-text'
+                    )}
+                  />
+                  <span className="truncate flex-1 text-left">{item.label}</span>
+                  <ChevronRight
+                    className={clsx(
+                      'w-3.5 h-3.5 flex-shrink-0 transition-transform duration-200',
+                      isExpanded ? 'rotate-90 text-[#0F766E]' : 'text-slate-400 group-hover:text-slate-600'
+                    )}
+                  />
+                </button>
+
+                <div
+                  className={clsx(
+                    'grid transition-all duration-200 ease-out',
+                    isExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+                  )}
+                >
+                  <div className="overflow-hidden">
+                    <div className="ml-[20px] pl-3 border-l border-slate-200/80 space-y-0.5 py-1">
+                      {item.children!.map((sub) => {
+                        const subActive = isSubItemActive(sub.to);
+                        return (
+                          <button
+                            key={sub.to}
+                            type="button"
+                            onClick={() => navigate(sub.to)}
+                            className={clsx(
+                              'w-full flex items-center px-2.5 h-[33px] rounded-lg text-[13px] transition-all duration-150 select-none cursor-pointer text-left',
+                              subActive
+                                ? 'bg-[#EAF2F1] text-[#0F766E] font-medium'
+                                : sub.danger
+                                  ? 'text-rose-600 hover:bg-rose-50/70 font-normal'
+                                  : 'text-[#4B5563] hover:text-text hover:bg-[#F3F4F6] font-normal'
+                            )}
+                          >
+                            <span className="truncate">{sub.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          }
 
           return (
-            <NavLink
+            <div
               key={item.to}
-              to={item.to}
               className={clsx(
-                'group flex items-center gap-3 px-3 h-[42px] rounded-xl text-[14px] transition-all duration-150 select-none',
+                'group flex items-center rounded-xl transition-all duration-150 select-none',
                 active
                   ? 'bg-[#EAF2F1] text-[#0F766E] font-medium shadow-[0_1px_2px_rgba(15,118,110,0.05)]'
                   : 'text-[#4B5563] hover:text-text hover:bg-[#F3F4F6] font-normal'
               )}
             >
-              <Icon
-                className={clsx(
-                  'w-4 h-4 flex-shrink-0 transition-colors',
-                  active ? 'text-[#0F766E]' : 'text-[#6B7280] group-hover:text-text'
-                )}
-              />
-              <span className="truncate flex-1">{item.label}</span>
-            </NavLink>
+              <NavLink
+                to={item.to}
+                onClick={() => setExpandedGroup(null)}
+                className="flex items-center gap-3 px-3 h-[42px] text-[14px] flex-1 min-w-0"
+              >
+                <Icon
+                  className={clsx(
+                    'w-4 h-4 flex-shrink-0 transition-colors',
+                    active ? 'text-[#0F766E]' : 'text-[#6B7280] group-hover:text-text'
+                  )}
+                />
+                <span className="truncate flex-1">{item.label}</span>
+              </NavLink>
+              {item.quickAction && (
+                <button
+                  type="button"
+                  title={item.quickAction.label}
+                  aria-label={item.quickAction.label}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setExpandedGroup(null);
+                    navigate(item.quickAction!.to);
+                  }}
+                  className="mr-2 w-6 h-6 rounded-lg flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-[#6B7280] hover:text-[#0F766E] hover:bg-white/90 transition-all cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5 stroke-[2.2]" />
+                </button>
+              )}
+            </div>
           );
         })}
       </div>
@@ -313,6 +561,7 @@ export const Layout: React.FC = () => {
         {!isStaff && (
           <NavLink
             to="/settings"
+            onClick={() => setExpandedGroup(null)}
             className={clsx(
               'group flex items-center gap-3 px-3 h-[40px] rounded-xl text-[13.5px] transition-all select-none',
               location.pathname.startsWith('/settings')
@@ -410,16 +659,76 @@ export const Layout: React.FC = () => {
                 {navItems.map((item) => {
                   const Icon = item.icon;
                   const active = isCurrentActive(item.to, item.exact);
+                  const hasFlyout = Boolean(item.children?.length || item.quickAction);
+                  const isHovered = hoveredCollapsedItem?.item.to === item.to;
+
+                  const openFlyoutForEl = (el: HTMLElement) => {
+                    clearHoverCloseTimer();
+                    const rect = el.getBoundingClientRect();
+                    const asideEl = el.closest('aside');
+                    const asideRight = asideEl ? asideEl.getBoundingClientRect().right : 0;
+                    const anchorLeft = asideRight > 0 ? asideRight : 72;
+                    const childCount = item.children?.length || (item.quickAction ? 1 : 1);
+                    const estimatedH = Math.min(420, 44 + childCount * 36);
+                    const maxTop =
+                      typeof window !== 'undefined' ? Math.max(12, window.innerHeight - estimatedH - 12) : rect.top;
+                    setHoveredCollapsedItem({
+                      item,
+                      top: Math.max(12, Math.min(rect.top, maxTop)),
+                      left: anchorLeft,
+                    });
+                  };
+
+                  if (hasFlyout) {
+                    return (
+                      <button
+                        key={item.to}
+                        type="button"
+                        aria-label={item.label}
+                        aria-expanded={isHovered}
+                        onMouseEnter={(e) => openFlyoutForEl(e.currentTarget)}
+                        onMouseLeave={scheduleHoverClose}
+                        onClick={(e) => {
+                          if (item.children?.length) {
+                            openFlyoutForEl(e.currentTarget);
+                          } else {
+                            navigate(item.to);
+                          }
+                        }}
+                        className={clsx(
+                          'relative w-11 h-11 rounded-xl flex items-center justify-center transition-colors cursor-pointer',
+                          active || isHovered
+                            ? 'bg-[#EAF2F1] text-[#0F766E]'
+                            : 'text-text-muted hover:text-text hover:bg-[#F3F4F6]'
+                        )}
+                      >
+                        <Icon className="w-[19px] h-[19px] -translate-x-[2px]" />
+                        <ChevronRight
+                          aria-hidden="true"
+                          data-submenu-arrow="true"
+                          className={clsx(
+                            'w-2.5 h-2.5 stroke-[2.5] absolute right-[3px] top-1/2 -translate-y-1/2 transition-colors',
+                            active || isHovered ? 'text-[#0F766E]' : 'text-slate-400'
+                          )}
+                        />
+                      </button>
+                    );
+                  }
+
                   return (
                     <NavLink
                       key={item.to}
                       to={item.to}
                       title={item.label}
+                      onMouseEnter={() => {
+                        clearHoverCloseTimer();
+                        setHoveredCollapsedItem(null);
+                      }}
                       className={clsx(
-                        'w-10 h-10 rounded-control flex items-center justify-center transition-colors',
+                        'w-10 h-10 rounded-xl flex items-center justify-center transition-colors',
                         active
-                          ? 'bg-accent-soft text-accent'
-                          : 'text-text-muted hover:text-text hover:bg-surface-2'
+                          ? 'bg-[#EAF2F1] text-[#0F766E]'
+                          : 'text-text-muted hover:text-text hover:bg-[#F3F4F6]'
                       )}
                     >
                       <Icon className="w-5 h-5" />
@@ -460,6 +769,88 @@ export const Layout: React.FC = () => {
           renderSidebarContent()
         )}
       </aside>
+
+      {/* Collapsed Desktop Sidebar Hover Flyout (starts flush at exact sidebar divider line) */}
+      {isCollapsed && hoveredCollapsedItem && (
+        <div
+          role="menu"
+          aria-label={`${hoveredCollapsedItem.item.label} submenu`}
+          style={{
+            top: hoveredCollapsedItem.top,
+            left: hoveredCollapsedItem.left,
+          }}
+          onMouseEnter={clearHoverCloseTimer}
+          onMouseLeave={scheduleHoverClose}
+          className="hidden md:block fixed z-50 print:hidden"
+        >
+          <div className="bg-white rounded-r-2xl rounded-l-sm border border-l-0 border-slate-200/80 shadow-[8px_10px_28px_rgba(15,23,42,0.09),2px_2px_8px_rgba(15,23,42,0.04)] p-1.5 min-w-[205px] max-h-[75vh] overflow-y-auto origin-left animate-in fade-in slide-in-from-left-1 duration-150">
+            <div className="px-2.5 pt-1 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
+              {hoveredCollapsedItem.item.label}
+            </div>
+
+            {hoveredCollapsedItem.item.children && hoveredCollapsedItem.item.children.length > 0 ? (
+              <div className="space-y-0.5">
+                {hoveredCollapsedItem.item.children.map((sub) => {
+                  const subActive = isSubItemActive(sub.to);
+                  return (
+                    <button
+                      key={sub.to}
+                      type="button"
+                      onClick={() => {
+                        setHoveredCollapsedItem(null);
+                        navigate(sub.to);
+                      }}
+                      className={clsx(
+                        'w-full flex items-center px-2.5 h-[34px] rounded-xl text-[13px] transition-all text-left cursor-pointer',
+                        subActive
+                          ? 'bg-[#EAF2F1] text-[#0F766E] font-medium'
+                          : sub.danger
+                            ? 'text-rose-600 hover:bg-rose-50/70 font-normal'
+                            : 'text-[#4B5563] hover:text-text hover:bg-[#F3F4F6] font-normal'
+                      )}
+                    >
+                      <span className="truncate">{sub.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : hoveredCollapsedItem.item.quickAction ? (
+              <div
+                className={clsx(
+                  'group flex items-center rounded-xl transition-all',
+                  isCurrentActive(hoveredCollapsedItem.item.to, hoveredCollapsedItem.item.exact)
+                    ? 'bg-[#EAF2F1] text-[#0F766E] font-medium'
+                    : 'text-[#4B5563] hover:text-text hover:bg-[#F3F4F6] font-normal'
+                )}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHoveredCollapsedItem(null);
+                    navigate(hoveredCollapsedItem.item.to);
+                  }}
+                  className="flex-1 flex items-center px-2.5 h-[36px] text-[13px] text-left cursor-pointer"
+                >
+                  <span className="truncate">{hoveredCollapsedItem.item.label}</span>
+                </button>
+                <button
+                  type="button"
+                  title={hoveredCollapsedItem.item.quickAction.label}
+                  aria-label={hoveredCollapsedItem.item.quickAction.label}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setHoveredCollapsedItem(null);
+                    navigate(hoveredCollapsedItem.item.quickAction!.to);
+                  }}
+                  className="mr-1.5 w-6 h-6 rounded-lg flex items-center justify-center text-[#6B7280] hover:text-[#0F766E] hover:bg-white transition-all cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5 stroke-[2.2]" />
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      )}
 
       {/* 2. Main Workspace */}
       <main className="flex-1 flex flex-col h-full overflow-hidden relative bg-[#F6F7F9]">

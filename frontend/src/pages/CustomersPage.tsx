@@ -18,6 +18,7 @@ import { Plus, Search, Trash2, BookOpen, Edit2, UserCheck, User, ArrowDownLeft, 
 import { Database } from '../types/supabase';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { useAuth } from '../context/AuthContext';
+import { useOnSync } from '../hooks/useRealtimeSync';
 import { formatINR } from '../lib/money';
 import { formatDate } from '../lib/dates';
 import { ReceivePaymentSheet } from '../components/receipts/ReceivePaymentSheet';
@@ -174,18 +175,11 @@ export const CustomersPage: React.FC = () => {
     fetchDuesData();
   }, [filterType, business?.id]);
 
-  // Enterprise Multi-Device Realtime sync: silently refresh customer and dues data without flash
-  useEffect(() => {
-    const handleSync = (e: any) => {
-      const table = e.detail?.table;
-      if (!table || table === 'customers' || table === 'invoices' || table === 'receipts') {
-        fetchCustomers(true);
-        fetchDuesData();
-      }
-    };
-    window.addEventListener('simplify:sync', handleSync);
-    return () => window.removeEventListener('simplify:sync', handleSync);
-  }, []);
+  // Enterprise Multi-Device Realtime sync: silently refresh customer and dues data without stale closures
+  useOnSync(() => {
+    fetchCustomers(true);
+    fetchDuesData();
+  }, ['customers', 'invoices', 'receipts', 'receipt_allocations']);
 
   const handleOpenCreate = () => {
     setEditingCustomer(null);

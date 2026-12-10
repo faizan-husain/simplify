@@ -284,6 +284,10 @@ export interface Database {
           due_date: string | null;
           invoice_id: string | null;
           description: string;
+          subtotal: number;
+          discount_type: 'NONE' | 'FLAT' | 'PERCENT';
+          discount_value: number;
+          discount_amount: number;
           amount: number;
           paid_amount: number;
           status: VendorBillStatus;
@@ -303,6 +307,25 @@ export interface Database {
         };
         Insert: Partial<Database['public']['Tables']['vendor_bills']['Row']>;
         Update: Partial<Database['public']['Tables']['vendor_bills']['Row']>;
+      };
+      vendor_bill_items: {
+        Row: {
+          id: string;
+          business_id: string;
+          vendor_bill_id: string;
+          description: string;
+          quantity: number;
+          rate: number;
+          amount: number;
+          created_at: string;
+          created_by: string | null;
+          updated_at: string;
+          updated_by: string | null;
+          deleted_at: string | null;
+          deleted_by: string | null;
+        };
+        Insert: Partial<Database['public']['Tables']['vendor_bill_items']['Row']>;
+        Update: Partial<Database['public']['Tables']['vendor_bill_items']['Row']>;
       };
       vendor_payment_allocations: {
         Row: {

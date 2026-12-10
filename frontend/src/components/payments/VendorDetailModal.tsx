@@ -13,8 +13,9 @@ import {
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
 import { formatINR } from '../../lib/money';
-import { formatDate } from '../../lib/dates';
+import { formatDate, formatInputDate, getLedgerPeriodBounds } from '../../lib/dates';
 import { toWhatsAppNumber } from '../../lib/phone';
+import { buildVendorLedgerEntriesWithBalances } from '../documents/pdf/templates/StatementPdf';
 import { getErrorMessage } from '../../i18n';
 import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
@@ -56,9 +57,9 @@ export const VendorDetailModal: React.FC<VendorDetailModalProps> = ({
   const [customFrom, setCustomFrom] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() - 30);
-    return d.toISOString().split('T')[0];
+    return formatInputDate(d);
   });
-  const [customTo, setCustomTo] = useState(() => new Date().toISOString().split('T')[0]);
+  const [customTo, setCustomTo] = useState('');
 
   const [vendor, setVendor] = useState<VendorRecord | null>(null);
   const [summary, setSummary] = useState<any | null>(null);
@@ -86,39 +87,20 @@ export const VendorDetailModal: React.FC<VendorDetailModalProps> = ({
   const [deletePaymentTarget, setDeletePaymentTarget] = useState<any | null>(null);
   const [deletingPayment, setDeletingPayment] = useState(false);
 
-  const getDateRange = (): { from: string | null; to: string | null } => {
-    const today = new Date();
-    const todayStr = today.toISOString().split('T')[0];
-    if (period === 'TODAY') return { from: todayStr, to: todayStr };
-    if (period === 'MONTH') {
-      return { from: new Date(today.getFullYear(), today.getMonth(), 1).toISOString().split('T')[0], to: todayStr };
-    }
-    if (period === 'YEAR') {
-      const m = today.getMonth();
-      const startYear = m >= 3 ? today.getFullYear() : today.getFullYear() - 1;
-      return { from: `${startYear}-04-01`, to: `${startYear + 1}-03-31` };
-    }
-    if (period === 'CUSTOM') return { from: customFrom || null, to: customTo || null };
-    return { from: null, to: null };
+  const getDateRange = (): { from: string | null; to: string | null; closingDate: string } => {
+    const { fromDate, toDate, closingDate } = getLedgerPeriodBounds(period, customFrom, customTo);
+    return { from: fromDate, to: toDate, closingDate };
   };
 
   const getPeriodLabel = () => {
-    if (period === 'TODAY') return `Today (${formatDate(new Date().toISOString().split('T')[0])})`;
-    if (period === 'MONTH') return 'This Month';
-    if (period === 'YEAR') {
-      const today = new Date();
-      const startYear = today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1;
-      return `FY ${startYear}-${String(startYear + 1).slice(-2)}`;
-    }
-    if (period === 'CUSTOM' && customFrom && customTo) return `${formatDate(customFrom)} – ${formatDate(customTo)}`;
-    return 'All Time';
+    return getLedgerPeriodBounds(period, customFrom, customTo).label;
   };
 
   const fetchVendor = async () => {
     if (!vendorId) return;
     setLoading(true);
     try {
-      const { from, to } = getDateRange();
+      const { from, to, closingDate } = getDateRange();
       const { data, error } = await supabase.rpc('vendor_ledger', {
         p_vendor_id: vendorId,
         p_from_date: from,
@@ -128,30 +110,31 @@ export const VendorDetailModal: React.FC<VendorDetailModalProps> = ({
       if (data) {
         const d = data as any;
         setVendor(d.vendor || null);
-        setSummary({
+        const nextSummary = {
           opening_balance: Number(d.opening_balance || 0),
           closing_balance: Number(d.closing_balance || 0),
           total_billed: Number(d.total_billed || 0),
           total_paid: Number(d.total_paid || 0),
+          total_allocated_paid: Number(d.total_allocated_paid ?? d.total_paid ?? 0),
           cash_paid: Number(d.cash_paid || 0),
           bank_paid: Number(d.bank_paid || 0),
           total_payable: Number(d.total_payable || 0),
           overdue_amount: Number(d.overdue_amount || 0),
           advance_balance: Number(d.advance_balance || 0),
           payment_count: (d.payments || []).length,
-        });
+        };
+        setSummary(nextSummary);
         setBills(d.bills || []);
         setPayments(d.payments || []);
-        const sortedEntries = [...(d.entries || [])].sort((a: any, b: any) => {
-          const dateCmp = String(a?.txn_date || '').localeCompare(String(b?.txn_date || ''));
-          if (dateCmp !== 0) return dateCmp;
-          const ordCmp = Number(a?.sort_ord ?? 0) - Number(b?.sort_ord ?? 0);
-          if (ordCmp !== 0) return ordCmp;
-          const tsCmp = String(a?.sort_ts || '').localeCompare(String(b?.sort_ts || ''));
-          if (tsCmp !== 0) return tsCmp;
-          return String(a?.id || '').localeCompare(String(b?.id || ''));
-        });
-        setEntries(sortedEntries);
+        setEntries(
+          buildVendorLedgerEntriesWithBalances({
+            entries: d.entries || [],
+            summary: nextSummary,
+            fromDate: from,
+            toDate: to,
+            closingDate,
+          })
+        );
       }
     } catch (err: any) {
       showToast(getErrorMessage(err.message), 'error');
@@ -253,14 +236,18 @@ export const VendorDetailModal: React.FC<VendorDetailModalProps> = ({
       import('../documents/pdf/templates/StatementPdf'),
       simplifyScriptLogo(),
     ]);
+    const { fromDate, toDate, closingDate, label } = getLedgerPeriodBounds(period, customFrom, customTo);
     const props = buildVendorLedgerStatementProps({
       business,
       vendor,
-      periodLabel: getPeriodLabel(),
+      periodLabel: label,
       summary,
       payments,
       bills,
       entries,
+      fromDate,
+      toDate,
+      closingDate,
     });
     return renderPdf(<StatementPdf {...props} simplifyLogo={sLogo} businessLogo={null} />);
   };
@@ -501,18 +488,60 @@ export const VendorDetailModal: React.FC<VendorDetailModalProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {entries.map((row) => (
-                      <tr key={`${row.entry_type}-${row.id}`} className="hover:bg-slate-50/70">
+                    {entries.map((row) => {
+                      const isOpening = row.entry_type === 'OPENING_BALANCE';
+                      const isClosing = row.entry_type === 'CLOSING_BALANCE';
+                      const bill = row.entry_type === 'BILL' ? bills.find((b) => String(b.id) === String(row.id)) : null;
+                      const billItems: any[] = Array.isArray(bill?.items) ? bill.items : [];
+                      const discAmt = Number(bill?.discount_amount || 0);
+                      return (
+                      <tr
+                        key={`${row.entry_type}-${row.id}`}
+                        className={`align-top ${
+                          isOpening || isClosing
+                            ? 'bg-slate-50/90 font-medium'
+                            : 'hover:bg-slate-50/70'
+                        }`}
+                      >
                         <td className="py-2.5 px-3 text-slate-500 whitespace-nowrap">{formatDate(row.txn_date)}</td>
                         <td className="py-2.5 px-3">
-                          <div className="font-medium text-slate-900">{row.description}</div>
-                          <div className="text-[11px] text-slate-400">
-                            {row.ref_no}
-                            {row.mode ? ` · ${row.mode}` : ''}
-                          </div>
+                          {isOpening || isClosing ? (
+                            <>
+                              <div className="font-semibold text-slate-900">{row.description}</div>
+                              <div className="text-[11px] text-slate-400 mt-0.5">{row.ref_no}</div>
+                            </>
+                          ) : (
+                            <>
+                              {billItems.length > 1 ? (
+                                <div className="space-y-1 text-slate-900 max-w-[280px]">
+                                  {billItems.map((it: any, idx: number) => (
+                                    <div key={it.id || idx} className="flex items-start justify-between gap-6">
+                                      <span className="font-medium leading-snug">
+                                        {idx + 1}. {it.description}
+                                      </span>
+                                      <span className="font-medium tabular-nums shrink-0 leading-snug">
+                                        {formatINR(it.amount)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <div className="font-medium text-slate-900">{row.description}</div>
+                              )}
+                              <div className="text-[11px] text-slate-400 mt-0.5">
+                                {row.ref_no}
+                                {row.mode ? ` · ${row.mode}` : ''}
+                              </div>
+                            </>
+                          )}
                         </td>
                         <td className="py-2.5 px-3 text-right font-semibold tabular-nums text-slate-800">
-                          {Number(row.debit_payable) > 0 ? formatINR(row.debit_payable) : '—'}
+                          <div>{Number(row.debit_payable) > 0 ? formatINR(row.debit_payable) : '—'}</div>
+                          {discAmt > 0 && (
+                            <div className="text-[10px] font-medium text-[#0F766E]">
+                              Disc -{formatINR(discAmt)}
+                            </div>
+                          )}
                         </td>
                         <td className="py-2.5 px-3 text-right font-semibold tabular-nums text-emerald-700">
                           <div>
@@ -535,7 +564,8 @@ export const VendorDetailModal: React.FC<VendorDetailModalProps> = ({
                           {formatINR(row.running_balance || 0)}
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -565,6 +595,8 @@ export const VendorDetailModal: React.FC<VendorDetailModalProps> = ({
                       </div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
                         {formatDate(b.bill_date)}
+                        {Array.isArray(b.items) && b.items.length > 1 ? ` · ${b.items.length} items` : ''}
+                        {Number(b.discount_amount || 0) > 0 ? ` · Disc ${formatINR(b.discount_amount)}` : ''}
                         {b.status === 'CANCELLED'
                           ? ` · Cancelled (${b.cancel_reason || ''})`
                           : Number(b.balance) > 0

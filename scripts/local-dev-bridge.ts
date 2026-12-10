@@ -225,6 +225,73 @@ process.on('unhandledRejection', (reason) => {
   console.error('[Bridge UnhandledRejection]', reason);
 });
 
+// Live SSE push registry for instant Desktop <-> Mobile local dev synchronization
+const sseClients = new Set<http.ServerResponse>();
+
+function isReadOnlyRpc(funcName: string): boolean {
+  const lower = funcName.toLowerCase();
+  if (
+    /^(get_|list_|check_|has_|verify_|search_)/.test(lower) ||
+    /(_summary|_report|_ledger|_history|_detail|_register|_dashboard|_counts)$/.test(lower) ||
+    lower === 'staff_commission' ||
+    lower === 'staff_earnings_history' ||
+    lower === 'staff_salary_months'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function inferTableFromRpc(funcName: string, body: Record<string, any>): string | undefined {
+  const lower = funcName.toLowerCase();
+  if (lower === 'soft_delete' || lower === 'restore_record') {
+    return body?.p_table || body?.table_name || undefined;
+  }
+  if (lower.includes('invoice')) return 'invoices';
+  if (lower.includes('receipt') || lower.includes('advance')) return 'receipts';
+  if (lower.includes('tick_step') || lower.includes('untick_step') || lower.includes('job')) return 'jobs';
+  if (lower.includes('vendor_bill')) return 'vendor_bills';
+  if (lower.includes('payment')) return 'payments';
+  if (lower.includes('vendor')) return 'vendors';
+  if (lower.includes('expense')) return 'expenses';
+  if (lower.includes('loan')) return 'loans';
+  if (lower.includes('customer')) return 'customers';
+  if (lower.includes('service')) return 'services';
+  if (lower.includes('staff') || lower.includes('payout') || lower.includes('salary') || lower.includes('commission')) {
+    return 'staff_payouts';
+  }
+  if (lower.includes('bank') || lower.includes('transfer') || lower.includes('cash_opening')) {
+    return 'money_transfers';
+  }
+  if (lower.includes('business')) return 'businesses';
+  if (lower.includes('member')) return 'members';
+  return undefined;
+}
+
+function emitLocalSyncEvent(table?: string, rpc?: string) {
+  if (sseClients.size === 0) return;
+  const payload = JSON.stringify({ table: table || null, rpc: rpc || null, ts: Date.now() });
+  const frame = `event: sync\ndata: ${payload}\n\n`;
+  sseClients.forEach((clientRes) => {
+    try {
+      clientRes.write(frame);
+    } catch {
+      sseClients.delete(clientRes);
+    }
+  });
+}
+
+setInterval(() => {
+  if (sseClients.size === 0) return;
+  sseClients.forEach((clientRes) => {
+    try {
+      clientRes.write(`: ping\n\n`);
+    } catch {
+      sseClients.delete(clientRes);
+    }
+  });
+}, 20000).unref();
+
 const server = http.createServer(async (req, res) => {
   try {
     // CORS Preflight
@@ -236,6 +303,22 @@ const server = http.createServer(async (req, res) => {
 
     const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     const pathname = reqUrl.pathname;
+
+  // --- 0a. LIVE REALTIME SSE STREAM (Desktop <-> Mobile local sync) ---
+  if (pathname === '/realtime/v1/events' && req.method === 'GET') {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      ...getCorsHeaders(req),
+    });
+    res.write(': connected\n\n');
+    sseClients.add(res);
+    req.on('close', () => {
+      sseClients.delete(res);
+    });
+    return;
+  }
 
   const { userId, role, email } = extractJwtSub(req.headers['authorization']);
 
@@ -664,6 +747,10 @@ const server = http.createServer(async (req, res) => {
       const resDb = await client.query(queryStr, values);
       await client.query('COMMIT');
 
+      if (!isReadOnlyRpc(funcName)) {
+        emitLocalSyncEvent(inferTableFromRpc(funcName, body), funcName);
+      }
+
       const result = resDb.rows.length > 0 ? resDb.rows[0].result : null;
       sendJson(res, 200, result);
     } catch (err: any) {
@@ -891,6 +978,7 @@ const server = http.createServer(async (req, res) => {
         }
 
         await client.query('COMMIT');
+        emitLocalSyncEvent(table);
         const isSingle = req.headers['accept']?.includes('vnd.pgrst.object+json');
         if (isSingle) {
           sendJson(res, 201, insertedRows[0] || null);
@@ -924,6 +1012,7 @@ const server = http.createServer(async (req, res) => {
         const sql = `UPDATE public.${table} SET ${setAssignments.join(', ')} ${whereClause} RETURNING *`;
         const patchRes = await client.query(sql, [...setValues, ...whereValues]);
         await client.query('COMMIT');
+        emitLocalSyncEvent(table);
         const isSinglePatch = req.headers['accept']?.includes('vnd.pgrst.object+json');
         if (isSinglePatch) {
           sendJson(res, 200, patchRes.rows[0] || null);
@@ -949,6 +1038,7 @@ const server = http.createServer(async (req, res) => {
         const sql = `DELETE FROM public.${table} ${whereClause}`;
         await client.query(sql, values);
         await client.query('COMMIT');
+        emitLocalSyncEvent(table);
         sendJson(res, 204, null);
         return;
       }

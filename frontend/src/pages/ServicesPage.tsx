@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { getPageCache, pageCacheKey, setPageCache } from '../lib/pageCache';
 import { formatINR } from '../lib/money';
+import { useOnSync } from '../hooks/useRealtimeSync';
 import { t, getErrorMessage } from '../i18n';
 import { Input } from '../components/ui/Input';
 import { AmountInput } from '../components/ui/AmountInput';
@@ -165,6 +166,10 @@ export const ServicesPage: React.FC = () => {
   useEffect(() => {
     fetchServices(Boolean(getPageCache(pageCacheKey(business?.id, 'services'))));
   }, [business?.id]);
+
+  useOnSync(() => {
+    fetchServices(true);
+  }, ['services', 'job_type_steps']);
 
   const handleOpenCreate = () => {
     if (isStaff) return;

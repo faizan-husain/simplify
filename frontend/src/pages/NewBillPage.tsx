@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
-import { invalidatePageCache } from '../lib/pageCache';
+import { broadcastSync } from '../lib/syncEvents';
 import { computeBillTotals, computeLineAmount, formatINR, validateQuantityPrecision } from '../lib/money';
 import { formatInputDate, getFYLabel } from '../lib/dates';
 import { addDays, parseISO } from 'date-fns';
@@ -716,9 +716,10 @@ export const NewBillPage: React.FC = () => {
         create_job: !!matched.is_job_type,
       });
     } else {
+      const currentItem = items.find((x) => x.id === itemId);
       handleUpdateItem(itemId, {
         description: val,
-        service_id: null,
+        service_id: currentItem?.lockedJob ? currentItem.service_id : null,
       });
     }
   };
@@ -868,8 +869,8 @@ export const NewBillPage: React.FC = () => {
               }
             }
 
-            // If it's a tracked job and still has no service_id, auto-create the service on the fly
-            if (it.create_job && !resolvedServiceId) {
+            // If it's a tracked job (and not an already-locked progressed job) with no service_id, auto-create the service on the fly
+            if (it.create_job && !resolvedServiceId && !it.lockedJob) {
               const { data: newSrv } = await supabase
                 .from('services')
                 .insert({
@@ -961,7 +962,7 @@ export const NewBillPage: React.FC = () => {
           });
           if (error) throw error;
 
-          if (business?.id) invalidatePageCache(`${business.id}:`);
+          broadcastSync({ businessId: business?.id, table: 'invoices', jobsUpdated: true });
           idempotencyKeyRef.current = generateIdempotencyKey('bill');
           showToast(`Bill #${editingInvoiceNumber || ''} updated successfully!`, 'success');
           navigate('/bills');
@@ -970,6 +971,8 @@ export const NewBillPage: React.FC = () => {
 
         const { data, error } = await supabase.rpc('create_invoice', { payload });
         if (error) throw error;
+
+        broadcastSync({ businessId: business?.id, table: 'invoices', jobsUpdated: true });
 
         // Reset idempotency key for next bill
         idempotencyKeyRef.current = generateIdempotencyKey('bill');

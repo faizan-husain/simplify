@@ -16,7 +16,7 @@
 -- ============================================================================
 
 BEGIN;
-SELECT plan(22);
+SELECT plan(28);
 
 DO $$
 DECLARE
@@ -56,6 +56,11 @@ DECLARE
   v_cb jsonb;
   v_pnl jsonb;
   v_vledger jsonb;
+  v_vb_multi jsonb;
+  v_list_jobs jsonb;
+  v_jdetail jsonb;
+  v_staff_dash jsonb;
+  v_vb_item_err text;
 
   v_hdfc_in numeric;
   v_icici_in numeric;
@@ -542,6 +547,183 @@ BEGIN
     v_err := SQLERRM;
   END;
   PERFORM is(v_err, 'CANNOT_RESTORE_ALLOCATED_RECEIPT', '22. restore_record rejects allocated receipt restoration');
+
+  -- 23. Editing invoice item amount (with omitted service_id spelling tweak on completed job + unprogressed staff job) updates jobs, list_jobs, job_detail, staff_dashboard & commission_entries
+  PERFORM public.update_invoice(
+    (v_inv_paid->>'id')::uuid,
+    jsonb_build_object(
+      'items', jsonb_build_array(
+        jsonb_build_object(
+          'id', v_inv_item_id,
+          'service_id', NULL,
+          'description', 'Passport Express',
+          'quantity', 1,
+          'rate', 1750,
+          'is_job', true,
+          'applicant_name', 'Rahul Express'
+        )
+      )
+    )
+  );
+
+  -- Also edit the staff-created job invoice amount from 2000 -> 2500 and verify commission + staff_dashboard urgent_jobs
+  PERFORM public.update_invoice(
+    (v_inv_job_assign->>'id')::uuid,
+    jsonb_build_object(
+      'items', jsonb_build_array(
+        jsonb_build_object(
+          'id', (SELECT invoice_item_id FROM public.jobs WHERE id = v_new_job_id),
+          'service_id', v_service_job,
+          'description', 'Passport Seva',
+          'quantity', 1,
+          'rate', 2500,
+          'is_job', true
+        )
+      )
+    )
+  );
+
+  v_list_jobs := public.list_jobs('COMPLETED', NULL, 'INV-', 50, 0, 'DEADLINE_ASC');
+  v_jdetail := public.job_detail(v_inv_job_id);
+  v_staff_dash := public.staff_dashboard('TODAY');
+
+  PERFORM ok(
+    (SELECT amount FROM public.jobs WHERE id = v_inv_job_id) = 1750.00 AND
+    (v_jdetail->'job'->>'amount')::numeric = 1750.00 AND
+    EXISTS (
+      SELECT 1 FROM jsonb_array_elements(v_list_jobs->'jobs') elem
+      WHERE (elem->>'id')::uuid = v_inv_job_id AND (elem->>'amount')::numeric = 1750.00
+    ) AND
+    (SELECT amount FROM public.jobs WHERE id = v_new_job_id) = 2500.00 AND
+    (SELECT amount FROM public.commission_entries WHERE job_id = v_new_job_id) = 250.00 AND
+    EXISTS (
+      SELECT 1 FROM jsonb_array_elements(v_staff_dash->'jobs'->'urgent_jobs') uelem
+      WHERE (uelem->>'id')::uuid = v_new_job_id AND (uelem->>'amount')::numeric = 2500.00
+    ),
+    '23. update_invoice syncs job amount, list_jobs, job_detail, staff_dashboard & commission on both completed & active jobs'
+  );
+
+  -- 24. create_vendor_bill with multiple items + PERCENT discount computes SQL subtotal, discount_amount, net amount, vendor_bill_items & ledger
+  v_vb_multi := public.create_vendor_bill(jsonb_build_object(
+    'vendor_id', v_vendor_id,
+    'bill_date', '2026-12-08',
+    'discount_type', 'PERCENT',
+    'discount_value', 10,
+    'items', jsonb_build_array(
+      jsonb_build_object('description', 'PVC Cards', 'quantity', 2.5, 'rate', 200),
+      jsonb_build_object('description', 'Lanyards', 'quantity', 10, 'rate', 50)
+    ),
+    'pay_now', jsonb_build_object('amount', 400, 'mode', 'CASH')
+  ));
+  v_vledger := public.vendor_ledger(v_vendor_id, '2026-12-01', '2026-12-31');
+
+  PERFORM ok(
+    (v_vb_multi->'bill'->>'subtotal')::numeric = 1000.00 AND
+    (v_vb_multi->'bill'->>'discount_amount')::numeric = 100.00 AND
+    (v_vb_multi->'bill'->>'amount')::numeric = 900.00 AND
+    (v_vb_multi->'bill'->>'paid_amount')::numeric = 400.00 AND
+    (v_vb_multi->'bill'->>'description') = 'PVC Cards, Lanyards' AND
+    jsonb_array_length(v_vb_multi->'bill'->'items') = 2 AND
+    EXISTS (
+      SELECT 1 FROM jsonb_array_elements(v_vledger->'bills') b
+      WHERE (b->>'id')::uuid = (v_vb_multi->'bill'->>'id')::uuid
+        AND (b->>'subtotal')::numeric = 1000.00
+        AND (b->>'discount_amount')::numeric = 100.00
+        AND jsonb_array_length(b->'items') = 2
+    ),
+    '24. Multi-item Vendor Bill computes SQL subtotal ₹1000, 10% discount ₹100, net ₹900, and exposes items[] in vendor_ledger'
+  );
+
+  -- 25. update_vendor_bill updates multi-item lines + FLAT discount on partially-paid bill & appends edit log
+  v_vb_multi := public.update_vendor_bill(jsonb_build_object(
+    'id', v_vb_multi->'bill'->>'id',
+    'discount_type', 'FLAT',
+    'discount_value', 50,
+    'items', jsonb_build_array(
+      jsonb_build_object('description', 'Premium PVC Cards', 'quantity', 3, 'rate', 200),
+      jsonb_build_object('description', 'Lanyards', 'quantity', 10, 'rate', 50),
+      jsonb_build_object('description', 'Holders', 'quantity', 5, 'rate', 20)
+    )
+  ));
+  v_logs := public.get_record_edit_logs('VENDOR_BILL', (v_vb_multi->>'id')::uuid);
+
+  PERFORM ok(
+    (v_vb_multi->>'subtotal')::numeric = 1200.00 AND
+    (v_vb_multi->>'discount_amount')::numeric = 50.00 AND
+    (v_vb_multi->>'amount')::numeric = 1150.00 AND
+    (v_vb_multi->>'paid_amount')::numeric = 400.00 AND
+    jsonb_array_length(v_vb_multi->'items') = 3 AND
+    jsonb_array_length(v_logs) = 1 AND
+    (v_logs->0->>'summary') LIKE '%Discount:%',
+    '25. update_vendor_bill syncs multi-item lines, FLAT discount ₹50 -> net ₹1,150, preserves ₹400 paid, and logs diff accurately'
+  );
+
+  -- 26. Paid-below guard & quantity precision guard on multi-item Vendor Bill
+  v_err := NULL;
+  BEGIN
+    PERFORM public.update_vendor_bill(jsonb_build_object(
+      'id', v_vb_multi->>'id',
+      'discount_type', 'FLAT',
+      'discount_value', 0,
+      'items', jsonb_build_array(
+        jsonb_build_object('description', 'Too Cheap', 'quantity', 1, 'rate', 300)
+      )
+    ));
+  EXCEPTION WHEN OTHERS THEN
+    v_err := SQLERRM;
+  END;
+  PERFORM is(v_err, 'VENDOR_BILL_AMOUNT_BELOW_PAID', '26a. Multi-item edit cannot lower net total below already-paid ₹400');
+
+  v_err := NULL;
+  BEGIN
+    PERFORM public.create_vendor_bill(jsonb_build_object(
+      'vendor_id', v_vendor_id,
+      'bill_date', '2026-12-08',
+      'items', jsonb_build_array(
+        jsonb_build_object('description', 'Bad Qty', 'quantity', 1.234, 'rate', 100)
+      )
+    ));
+  EXCEPTION WHEN OTHERS THEN
+    v_err := SQLERRM;
+  END;
+  PERFORM is(v_err, 'INVALID_QUANTITY_PRECISION', '26b. create_vendor_bill rejects >2 decimal quantities');
+
+  -- 27. Client RLS read-only & cross-tenant isolation on vendor_bill_items
+  SET LOCAL ROLE authenticated;
+  v_vb_item_err := NULL;
+  BEGIN
+    INSERT INTO public.vendor_bill_items (vendor_bill_id, description, quantity, rate, amount)
+    VALUES ((v_vb_multi->>'id')::uuid, 'Tamper', 1, 10, 10);
+  EXCEPTION WHEN OTHERS THEN
+    v_vb_item_err := SQLSTATE;
+  END;
+
+  PERFORM set_config('request.jwt.claim.sub', v_owner2, true);
+  PERFORM ok(
+    v_vb_item_err = '42501' AND
+    (SELECT COUNT(*) FROM public.vendor_bill_items WHERE vendor_bill_id = (v_vb_multi->>'id')::uuid) = 0,
+    '27. vendor_bill_items blocks direct client INSERTs (RLS 42501) and isolates rows across businesses'
+  );
+  RESET ROLE;
+
+  PERFORM set_config('request.jwt.claim.sub', v_owner1, true);
+  -- 28. pay_now cannot exceed post-discount net total
+  v_err := NULL;
+  BEGIN
+    PERFORM public.create_vendor_bill(jsonb_build_object(
+      'vendor_id', v_vendor_id,
+      'bill_date', '2026-12-08',
+      'discount_type', 'FLAT',
+      'discount_value', 200,
+      'items', jsonb_build_array(
+        jsonb_build_object('description', 'Banner', 'quantity', 1, 'rate', 1000)
+      ),
+      'pay_now', jsonb_build_object('amount', 900, 'mode', 'CASH')
+    ));
+  EXCEPTION WHEN OTHERS THEN
+    v_err := SQLERRM;
+  END;
+  PERFORM is(v_err, 'PAID_EXCEEDS_TOTAL', '28. create_vendor_bill rejects pay_now exceeding post-discount net total ₹800');
 
 END;
 $$;

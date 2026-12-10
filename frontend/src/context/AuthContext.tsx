@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useRef, useState } from 'r
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { clearPageCache } from '../lib/pageCache';
+import { matchesSyncTables } from '../lib/syncEvents';
 import { Database } from '../types/supabase';
 
 type Member = Database['public']['Tables']['members']['Row'];
@@ -28,7 +29,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState(true);
   const loadedUserIdRef = useRef<string | null>(null);
 
-  const fetchProfile = async (currentUser: User) => {
+  const fetchProfile = async (currentUser: User, silent = false) => {
     try {
       let { data: memberData } = await supabase
         .from('members')
@@ -106,16 +107,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     } catch (err) {
       console.error('Error fetching profile:', err);
-      setMember(null);
-      setBusiness(null);
+      if (!silent) {
+        setMember(null);
+        setBusiness(null);
+      }
     }
   };
 
-  const refreshProfile = async () => {
+  const refreshProfile = async (silent = false) => {
     if (user) {
-      await fetchProfile(user);
+      await fetchProfile(user, silent);
     }
   };
+
+  useEffect(() => {
+    if (!user) return;
+    const handleSync = (e: Event) => {
+      if (matchesSyncTables(e, ['businesses', 'members'])) {
+        void fetchProfile(user, true);
+      }
+    };
+    window.addEventListener('simplify:sync', handleSync);
+    return () => window.removeEventListener('simplify:sync', handleSync);
+  }, [user?.id]);
 
   useEffect(() => {
     // Purge any stale permanent tokens from localStorage so session is strictly session-based

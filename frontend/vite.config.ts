@@ -78,7 +78,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,ttf,mjs}'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/rest\/v1/, /^\/auth\/v1/, /^\/storage\/v1/],
+        navigateFallbackDenylist: [/^\/rest\/v1/, /^\/auth\/v1/, /^\/storage\/v1/, /^\/realtime\/v1/],
       },
     }),
   ],
@@ -109,6 +109,10 @@ export default defineConfig({
         changeOrigin: true,
       },
       '/rest/v1': {
+        target: 'http://127.0.0.1:54321',
+        changeOrigin: true,
+      },
+      '/realtime/v1': {
         target: 'http://127.0.0.1:54321',
         changeOrigin: true,
       },

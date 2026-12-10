@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase';
 import { formatINR } from '../../lib/money';
 import { formatDate } from '../../lib/dates';
 import { getWhatsAppUrl } from '../../lib/auth';
+import { broadcastSync } from '../../lib/syncEvents';
 import { t, getErrorMessage } from '../../i18n';
 import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
@@ -10,6 +11,7 @@ import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { useToast } from '../ui/Toast';
 import { useAuth } from '../../context/AuthContext';
+import { useOnSync } from '../../hooks/useRealtimeSync';
 import {
   CheckCircle2,
   Clock,
@@ -78,9 +80,9 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
     }
   }, [open, isOwner]);
 
-  const loadJob = async () => {
+  const loadJob = async (silent = false) => {
     if (!jobId) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const { data, error } = await supabase.rpc('job_detail', { p_job_id: jobId });
       if (error) throw error;
@@ -114,6 +116,16 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
     }
   }, [open, jobId]);
 
+  useOnSync(
+    () => {
+      if (open && jobId && !isEditing) {
+        loadJob(true);
+      }
+    },
+    ['jobs', 'job_steps', 'invoices', 'invoice_items', 'members'],
+    open && Boolean(jobId)
+  );
+
   const handleToggleStep = async (step: any) => {
     if (jobData?.status === 'CANCELLED') {
       showToast('Cannot tick steps on a cancelled job', 'info');
@@ -129,6 +141,7 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
         if (error) throw error;
       }
       await loadJob();
+      broadcastSync({ businessId: business?.id, table: 'jobs', jobsUpdated: true });
       onJobUpdated?.();
     } catch (err: any) {
       showToast(getErrorMessage(err.message), 'error');
@@ -144,6 +157,7 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
       if (error) throw error;
       showToast(data?.status === 'COMPLETED' ? 'Job completed!' : 'Job reopened', 'success');
       await loadJob();
+      broadcastSync({ businessId: business?.id, table: 'jobs', jobsUpdated: true });
       onJobUpdated?.();
     } catch (err: any) {
       showToast(getErrorMessage(err.message), 'error');
@@ -166,6 +180,7 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
       showToast(t('jobs.job_updated'), 'success');
       setIsEditing(false);
       await loadJob();
+      broadcastSync({ businessId: business?.id, table: 'jobs', jobsUpdated: true });
       onJobUpdated?.();
     } catch (err: any) {
       showToast(getErrorMessage(err.message), 'error');
@@ -186,6 +201,7 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
       showToast('Job cancelled successfully', 'info');
       setIsCancelConfirmOpen(false);
       await loadJob();
+      broadcastSync({ businessId: business?.id, table: 'jobs', jobsUpdated: true });
       onJobUpdated?.();
       onOpenChange(false);
     } catch (err: any) {

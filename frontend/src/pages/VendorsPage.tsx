@@ -15,6 +15,7 @@ import { getPageCache, pageCacheKey, setPageCache } from '../lib/pageCache';
 import { formatINR } from '../lib/money';
 import { formatMobileDisplay } from '../lib/phone';
 import { useAuth } from '../context/AuthContext';
+import { useOnSync } from '../hooks/useRealtimeSync';
 import { getErrorMessage, t } from '../i18n';
 import { Input } from '../components/ui/Input';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
@@ -84,6 +85,10 @@ export const VendorsPage: React.FC = () => {
   useEffect(() => {
     fetchVendors(Boolean(getPageCache(pageCacheKey(business?.id, 'vendors'))));
   }, [business?.id]);
+
+  useOnSync(() => {
+    fetchVendors(true);
+  }, ['vendors', 'vendor_bills', 'vendor_bill_items', 'payments', 'vendor_payment_allocations']);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

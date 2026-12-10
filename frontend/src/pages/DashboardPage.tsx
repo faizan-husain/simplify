@@ -6,6 +6,7 @@ import { formatINR } from '../lib/money';
 import { formatDate, getFYLabel } from '../lib/dates';
 import { getErrorMessage } from '../i18n';
 import { useAuth } from '../context/AuthContext';
+import { useOnSync } from '../hooks/useRealtimeSync';
 import { useToast } from '../components/ui/Toast';
 import { Card } from '../components/ui/Card';
 import { StatCard } from '../components/ui/StatCard';
@@ -22,7 +23,6 @@ import {
   ArrowDownLeft,
   Calendar,
   Plus,
-  RefreshCw,
   FileText,
   UserPlus,
   MessageSquare,
@@ -102,7 +102,6 @@ export const DashboardPage: React.FC = () => {
   const [loading, setLoading] = useState(
     !(isStaff ? initialDashCache?.staffData : initialDashCache?.data)
   );
-  const [refreshing, setRefreshing] = useState(false);
   const [data, setData] = useState<any>(initialDashCache?.data ?? null);
   const [staffData, setStaffData] = useState<any>(initialDashCache?.staffData ?? null);
   const [cashBankData, setCashBankData] = useState<any>(initialDashCache?.cashBankData ?? null);
@@ -203,8 +202,7 @@ export const DashboardPage: React.FC = () => {
         if (cachedDash.configuredServices) setConfiguredServices(cachedDash.configuredServices);
       }
     }
-    if (isManualRefresh) setRefreshing(true);
-    else if (!silent && !cachedDash && !data && !staffData) setLoading(true);
+    if (!isManualRefresh && !silent && !cachedDash && !data && !staffData) setLoading(true);
 
     try {
       // 1. If Staff role, load strictly scoped staff dashboard RPC (no business P&L numbers)
@@ -352,7 +350,6 @@ export const DashboardPage: React.FC = () => {
       showToast(getErrorMessage(err.message), 'error');
     } finally {
       setLoading(false);
-      setRefreshing(false);
     }
   };
 
@@ -365,14 +362,10 @@ export const DashboardPage: React.FC = () => {
     loadDashboard(false, Boolean(getPageCache(dashCacheKey)));
   }, [period, isStaff, business?.id]);
 
-  // Enterprise Multi-Device Realtime sync: silently refresh metrics without flashing skeletons
-  useEffect(() => {
-    const handleSync = () => {
-      loadDashboard(false, true);
-    };
-    window.addEventListener('simplify:sync', handleSync);
-    return () => window.removeEventListener('simplify:sync', handleSync);
-  }, [period]);
+  // Enterprise Multi-Device Realtime sync: silently refresh metrics without flashing skeletons or stale closures
+  useOnSync(() => {
+    loadDashboard(false, true);
+  });
 
   const greeting = useMemo(() => {
     const hour = new Date().getHours();
@@ -1407,17 +1400,6 @@ export const DashboardPage: React.FC = () => {
               </button>
             )}
           </div>
-
-          <button
-            type="button"
-            onClick={() => loadDashboard(true)}
-            disabled={loading || refreshing}
-            aria-label="Refresh dashboard"
-            className="p-1.5 sm:p-2 rounded-xl border-0 bg-white hover:bg-[#F9FAFB] text-[#6B7280] hover:text-[#111827] transition-all disabled:opacity-50 shadow-[0_1px_3px_rgba(0,0,0,0.04)] hover:shadow-[0_2px_6px_rgba(0,0,0,0.06)] cursor-pointer shrink-0"
-            title="Refresh dashboard"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${refreshing ? 'animate-spin text-[#0F766E]' : ''}`} />
-          </button>
 
           {/* Primary + New bill Button */}
           <button

@@ -9,6 +9,7 @@ import {
   TableColumn,
 } from '../primitives';
 import { PDF_COLORS, PDF_RADII, PDF_TYPE, formatPdfDate, formatPdfINR } from '../tokens';
+import { formatInputDate } from '../../../../lib/dates';
 import { LoadedImageAsset } from '../assets';
 
 export type StatementSubtype =
@@ -42,6 +43,7 @@ export interface StatementPdfProps {
   partyName: string;
   partySub?: string | null;
   periodLabel: string;
+  statementDate?: string | null;
   business?: {
     name?: string | null;
     address?: string | null;
@@ -63,6 +65,7 @@ export const StatementPdf: React.FC<StatementPdfProps> = ({
   partyName,
   partySub,
   periodLabel,
+  statementDate,
   business,
   kpis,
   calloutBanner,
@@ -91,7 +94,9 @@ export const StatementPdf: React.FC<StatementPdfProps> = ({
           pillBg={PDF_COLORS.panelFill}
           pillColor={PDF_COLORS.inkBody}
           docNumber={partyName}
-          dateText={periodLabel}
+          dateText={statementDate || formatPdfDate(formatInputDate(new Date()))}
+          secondaryDateLabel={!partySub ? 'Period' : null}
+          secondaryDateText={!partySub ? periodLabel : null}
           logoAsset={businessLogo}
         />
 
@@ -257,6 +262,58 @@ export const StatementPdf: React.FC<StatementPdfProps> = ({
 
 // Convenience builders for the 6 Statement call sites so call sites pass domain data cleanly
 
+export function buildCustomerLedgerEntriesWithBalances(params: {
+  entries: any[];
+  summary: any;
+  fromDate?: string | null;
+  toDate?: string | null;
+  closingDate?: string | null;
+}): any[] {
+  const { entries = [], summary, fromDate, toDate, closingDate: explicitClosingDate } = params;
+  const rawTxns = (entries || []).filter(
+    (e) => e?.type !== 'OPENING_BALANCE' && e?.type !== 'CLOSING_BALANCE'
+  );
+  const existingOpening = (entries || []).find((e) => e?.type === 'OPENING_BALANCE');
+  const existingClosing = (entries || []).find((e) => e?.type === 'CLOSING_BALANCE');
+
+  const orderedTxns = [...rawTxns].sort((a, b) => {
+    const dateCmp = String(a?.entry_date || '').localeCompare(String(b?.entry_date || ''));
+    if (dateCmp !== 0) return dateCmp;
+    return String(a?.sort_ts || a?.created_at || '').localeCompare(String(b?.sort_ts || b?.created_at || ''));
+  });
+
+  const todayStr = formatInputDate(new Date());
+  const openingDate = existingOpening?.entry_date || fromDate || orderedTxns[0]?.entry_date || todayStr;
+  const closingDate = existingClosing?.entry_date || explicitClosingDate || toDate || todayStr;
+
+  const openingBal = Number(summary?.opening_balance ?? existingOpening?.running_balance ?? 0);
+  const periodBilled = Number(summary?.period_billed ?? 0);
+  const periodPaid = Number(summary?.period_paid ?? 0);
+  const closingBal = Number(summary?.balance ?? existingClosing?.running_balance ?? (openingBal + periodBilled - periodPaid));
+
+  const openingRow = existingOpening || {
+    entry_date: openingDate,
+    type: 'OPENING_BALANCE',
+    ref_number: 'OPENING',
+    description: `Opening Balance (${formatPdfDate(openingDate)})`,
+    debit: openingBal > 0 ? openingBal : 0,
+    credit: openingBal < 0 ? Math.abs(openingBal) : 0,
+    running_balance: openingBal,
+  };
+
+  const closingRow = existingClosing || {
+    entry_date: closingDate,
+    type: 'CLOSING_BALANCE',
+    ref_number: 'CLOSING',
+    description: `Closing Balance (${formatPdfDate(closingDate)})`,
+    debit: periodBilled,
+    credit: periodPaid,
+    running_balance: closingBal,
+  };
+
+  return [openingRow, ...orderedTxns, closingRow];
+}
+
 export function buildCustomerLedgerStatementProps(params: {
   business: any;
   customer: any;
@@ -264,14 +321,17 @@ export function buildCustomerLedgerStatementProps(params: {
   showOpening: boolean;
   summary: any;
   entries: any[];
+  fromDate?: string | null;
+  toDate?: string | null;
+  closingDate?: string | null;
 }): Omit<StatementPdfProps, 'simplifyLogo' | 'businessLogo'> {
-  const { business, customer, periodLabel, showOpening, summary, entries } = params;
-  const orderedEntries = [...(entries || [])].sort((a, b) => {
-    if (a?.type === 'OPENING_BALANCE' && b?.type !== 'OPENING_BALANCE') return -1;
-    if (b?.type === 'OPENING_BALANCE' && a?.type !== 'OPENING_BALANCE') return 1;
-    const dateCmp = String(a?.entry_date || '').localeCompare(String(b?.entry_date || ''));
-    if (dateCmp !== 0) return dateCmp;
-    return String(a?.sort_ts || a?.created_at || '').localeCompare(String(b?.sort_ts || b?.created_at || ''));
+  const { business, customer, periodLabel, showOpening, summary, entries, fromDate, toDate, closingDate } = params;
+  const orderedEntries = buildCustomerLedgerEntriesWithBalances({
+    entries,
+    summary,
+    fromDate,
+    toDate,
+    closingDate,
   });
   const kpis: StatementKpiCard[] = [];
   if (showOpening) {
@@ -313,7 +373,14 @@ export function buildCustomerLedgerStatementProps(params: {
             width: '13%',
             align: 'center',
             bold: true,
-            format: (e) => (e.type === 'OPENING_BALANCE' ? 'Opening' : e.type === 'INVOICE' ? 'Bill' : 'Receipt'),
+            format: (e) =>
+              e.type === 'OPENING_BALANCE'
+                ? 'Opening'
+                : e.type === 'CLOSING_BALANCE'
+                  ? 'Closing'
+                  : e.type === 'INVOICE'
+                    ? 'Bill'
+                    : 'Receipt',
           },
           {
             key: 'details',
@@ -321,8 +388,8 @@ export function buildCustomerLedgerStatementProps(params: {
             flex: 1,
             bold: true,
             format: (e) =>
-              e.type === 'OPENING_BALANCE'
-                ? e.description || e.details || 'Opening Balance'
+              e.type === 'OPENING_BALANCE' || e.type === 'CLOSING_BALANCE'
+                ? e.description || e.details || (e.type === 'OPENING_BALANCE' ? 'Opening Balance' : 'Closing Balance')
                 : `${e.ref_number ? `#${e.ref_number}` : e.ref || ''}${
                     e.description || e.details ? ` (${e.description || e.details})` : ''
                   }`,
@@ -359,17 +426,21 @@ export function buildCustomerLedgerStatementProps(params: {
   };
 }
 
-export function buildVendorLedgerStatementProps(params: {
-  business: any;
-  vendor: any;
-  periodLabel: string;
+export function buildVendorLedgerEntriesWithBalances(params: {
+  entries: any[];
   summary: any;
-  payments: any[];
-  bills?: any[];
-  entries?: any[];
-}): Omit<StatementPdfProps, 'simplifyLogo' | 'businessLogo'> {
-  const { business, vendor, periodLabel, summary, payments, entries = [] } = params;
-  const orderedEntries = [...(entries || [])].sort((a, b) => {
+  fromDate?: string | null;
+  toDate?: string | null;
+  closingDate?: string | null;
+}): any[] {
+  const { entries = [], summary, fromDate, toDate, closingDate: explicitClosingDate } = params;
+  const rawTxns = (entries || []).filter(
+    (e) => e?.entry_type !== 'OPENING_BALANCE' && e?.entry_type !== 'CLOSING_BALANCE'
+  );
+  const existingOpening = (entries || []).find((e) => e?.entry_type === 'OPENING_BALANCE');
+  const existingClosing = (entries || []).find((e) => e?.entry_type === 'CLOSING_BALANCE');
+
+  const orderedTxns = [...rawTxns].sort((a, b) => {
     const dateCmp = String(a?.txn_date || '').localeCompare(String(b?.txn_date || ''));
     if (dateCmp !== 0) return dateCmp;
     const ordCmp = Number(a?.sort_ord ?? 0) - Number(b?.sort_ord ?? 0);
@@ -378,12 +449,158 @@ export function buildVendorLedgerStatementProps(params: {
     if (tsCmp !== 0) return tsCmp;
     return String(a?.id || '').localeCompare(String(b?.id || ''));
   });
+
+  const todayStr = formatInputDate(new Date());
+  const openingDate = existingOpening?.txn_date || fromDate || orderedTxns[0]?.txn_date || todayStr;
+  const closingDate = existingClosing?.txn_date || explicitClosingDate || toDate || todayStr;
+
+  const openingBal = Number(summary?.opening_balance ?? existingOpening?.running_balance ?? 0);
+  const periodBilled = Number(summary?.total_billed ?? 0);
+  const periodPaid = Number(summary?.total_paid ?? 0);
+  const closingBal = Number(summary?.closing_balance ?? existingClosing?.running_balance ?? summary?.total_payable ?? 0);
+
+  const openingRow = existingOpening || {
+    id: 'opening-balance',
+    txn_date: openingDate,
+    entry_type: 'OPENING_BALANCE',
+    ref_no: 'OPENING',
+    external_ref: 'Brought Forward',
+    description: 'Opening Balance',
+    debit_payable: 0,
+    credit_payable: 0,
+    cash_paid: 0,
+    running_balance: openingBal,
+  };
+
+  const closingRow = existingClosing || {
+    id: 'closing-balance',
+    txn_date: closingDate,
+    entry_type: 'CLOSING_BALANCE',
+    ref_no: 'CLOSING',
+    external_ref: 'Period End',
+    description: 'Closing Balance',
+    debit_payable: periodBilled,
+    credit_payable: Number(summary?.total_allocated_paid ?? periodPaid),
+    cash_paid: periodPaid,
+    running_balance: closingBal,
+  };
+
+  return [openingRow, ...orderedTxns, closingRow];
+}
+
+export function buildVendorLedgerStatementProps(params: {
+  business: any;
+  vendor: any;
+  periodLabel: string;
+  summary: any;
+  payments: any[];
+  bills?: any[];
+  entries?: any[];
+  fromDate?: string | null;
+  toDate?: string | null;
+  closingDate?: string | null;
+}): Omit<StatementPdfProps, 'simplifyLogo' | 'businessLogo'> {
+  const { business, vendor, periodLabel, summary, payments, bills = [], entries = [], fromDate, toDate, closingDate } = params;
+  const billById = new Map<string, any>();
+  for (const b of bills || []) {
+    if (b?.id) billById.set(String(b.id), b);
+  }
+  const getBillItems = (e: any): any[] => {
+    if (e?.entry_type !== 'BILL') return [];
+    const bill = billById.get(String(e.id));
+    return Array.isArray(bill?.items)
+      ? bill.items
+      : Array.isArray(e?.items)
+        ? e.items
+        : [];
+  };
+  const getBillTitleText = (e: any) => {
+    if (e?.entry_type !== 'BILL') return e?.description || '—';
+    const items = getBillItems(e);
+    if (items.length > 1) {
+      return items
+        .map((it, idx) => `${idx + 1}. ${it?.description || 'Item'}  ${formatPdfINR(it?.amount ?? 0)}`)
+        .join('\n');
+    }
+    return e?.description || items[0]?.description || '—';
+  };
+  const getBillSubText = (e: any) => {
+    const items = getBillItems(e);
+    if (items.length <= 1 && e?.notes) return String(e.notes);
+    return e?.notes ? String(e.notes) : null;
+  };
+  const renderBillParticularsCell = (e: any, { fontSize }: { fontSize: number }) => {
+    const items = getBillItems(e);
+    if (items.length <= 1) return null;
+    const hasNotes = Boolean(e?.notes);
+    return (
+      <View>
+        {items.map((it, idx) => (
+          <View
+            key={it?.id || idx}
+            style={{
+              flexDirection: 'row',
+              justifyContent: 'space-between',
+              alignItems: 'flex-start',
+              marginBottom: idx < items.length - 1 ? 2.5 : 0,
+            }}
+          >
+            <Text
+              style={{
+                fontSize,
+                fontWeight: 400,
+                color: PDF_COLORS.inkBody,
+                lineHeight: 1.3,
+                flex: 1,
+                paddingRight: 14,
+              }}
+            >
+              {`${idx + 1}. ${it?.description || 'Item'}`}
+            </Text>
+            <Text
+              style={{
+                fontSize,
+                fontWeight: 500,
+                color: PDF_COLORS.inkBody,
+                lineHeight: 1.3,
+              }}
+            >
+              {formatPdfINR(it?.amount ?? 0)}
+            </Text>
+          </View>
+        ))}
+        {hasNotes ? (
+          <Text style={{ fontSize: 6.75, color: PDF_COLORS.inkMuted, marginTop: 2.5, lineHeight: 1.25 }}>
+            {String(e.notes)}
+          </Text>
+        ) : null}
+      </View>
+    );
+  };
+  const getBillDiscountSubText = (e: any) => {
+    if (e?.entry_type !== 'BILL') return null;
+    const bill = billById.get(String(e.id));
+    const discAmt = Number(bill?.discount_amount ?? e?.discount_amount ?? 0);
+    return discAmt > 0 ? `Disc -${formatPdfINR(discAmt)}` : null;
+  };
+  const orderedEntries = buildVendorLedgerEntriesWithBalances({
+    entries,
+    summary,
+    fromDate,
+    toDate,
+    closingDate,
+  });
   const orderedPayments = [...(payments || [])].sort((a, b) => {
     const dateCmp = String(a?.payment_date || '').localeCompare(String(b?.payment_date || ''));
     if (dateCmp !== 0) return dateCmp;
     return String(a?.created_at || '').localeCompare(String(b?.created_at || ''));
   });
-  const hasAPEntries = orderedEntries.length > 0;
+  const hasAPEntries =
+    (entries && entries.length > 0) ||
+    Boolean(fromDate) ||
+    Boolean(toDate) ||
+    Number(summary?.opening_balance || 0) !== 0 ||
+    Number(summary?.closing_balance || 0) !== 0;
   const hasBills = Number(summary?.total_billed || 0) > 0 || Number(summary?.total_payable || 0) > 0;
 
   const partyParts = [
@@ -442,8 +659,9 @@ export function buildVendorLedgerStatementProps(params: {
                 key: 'description',
                 header: 'Particulars',
                 flex: 1,
-                format: (e) => e.description || '—',
-                subText: (e) => e.notes || null,
+                format: (e) => getBillTitleText(e),
+                subText: (e) => getBillSubText(e),
+                renderCell: (e, meta) => renderBillParticularsCell(e, meta),
               },
               {
                 key: 'debit_payable',
@@ -451,6 +669,8 @@ export function buildVendorLedgerStatementProps(params: {
                 width: '13%',
                 align: 'right',
                 format: (e) => (Number(e.debit_payable) > 0 ? formatPdfINR(e.debit_payable) : '—'),
+                subText: (e) => getBillDiscountSubText(e),
+                subTextColor: () => PDF_COLORS.tealAccent,
               },
               {
                 key: 'cash_paid',

@@ -14,6 +14,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Skeleton } from '../components/ui/Skeleton';
 import { useToast } from '../components/ui/Toast';
 import { useAuth } from '../context/AuthContext';
+import { useOnSync } from '../hooks/useRealtimeSync';
 import { ReceivePaymentSheet } from '../components/receipts/ReceivePaymentSheet';
 import { ReceiptDetailModal } from '../components/receipts/ReceiptDetailModal';
 import { OtherIncomeModal } from '../components/receipts/OtherIncomeModal';
@@ -506,7 +507,7 @@ export const MoneyPage: React.FC = () => {
         payQuery,
         supabase
           .from('vendor_bills')
-          .select('*, vendors(id, name, mobile, city)')
+          .select('*, vendors(id, name, mobile, city), vendor_bill_items(id, description, quantity, rate, amount)')
           .is('deleted_at', null)
           .order('bill_date', { ascending: false })
           .order('created_at', { ascending: false })
@@ -631,18 +632,14 @@ export const MoneyPage: React.FC = () => {
     else if (activeTab === 'loans') fetchLoans(Boolean(getPageCache(pageCacheKey(business?.id, 'money_loans'))));
   }, [activeTab, duesFilter, business?.id]);
 
-  // Enterprise Multi-Device Realtime sync: silently refresh active financial tab without skeleton flash
-  useEffect(() => {
-    const handleSync = () => {
-      if (activeTab === 'dues') fetchDues(true);
-      else if (activeTab === 'receipts') fetchReceipts(true);
-      else if (activeTab === 'payments') fetchPayments(true);
-      else if (activeTab === 'expenses') fetchExpenses(true);
-      else if (activeTab === 'loans') fetchLoans(true);
-    };
-    window.addEventListener('simplify:sync', handleSync);
-    return () => window.removeEventListener('simplify:sync', handleSync);
-  }, [activeTab]);
+  // Enterprise Multi-Device Realtime sync: silently refresh active financial tab without skeleton flash or stale closures
+  useOnSync(() => {
+    if (activeTab === 'dues') fetchDues(true);
+    else if (activeTab === 'receipts') fetchReceipts(true);
+    else if (activeTab === 'payments') fetchPayments(true);
+    else if (activeTab === 'expenses') fetchExpenses(true);
+    else if (activeTab === 'loans') fetchLoans(true);
+  });
 
   const toggleCustomerExpand = (customerId: string) => {
     setExpandedCustomers((prev) => ({

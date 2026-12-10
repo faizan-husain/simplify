@@ -467,6 +467,9 @@ export interface TableColumn<T = any> {
   bold?: boolean;
   color?: (row: T) => string | undefined;
   subText?: (row: T) => string | null | undefined;
+  subTextColor?: (row: T) => string | undefined;
+  renderSub?: (row: T) => React.ReactNode;
+  renderCell?: (row: T, meta: { fontSize: number }) => React.ReactNode;
   badgeText?: (row: T) => string | null | undefined;
   format?: (row: T, index: number) => string;
 }
@@ -534,8 +537,11 @@ export function DataTable<T = any>({
               wrap={false}
             >
               {columns.map((col, ci) => {
+                const customCell = col.renderCell ? col.renderCell(row, { fontSize }) : null;
                 const rawVal = col.format ? col.format(row, idx) : String((row as any)?.[col.key] ?? '');
-                const sub = col.subText ? col.subText(row) : null;
+                const customSub = !customCell && col.renderSub ? col.renderSub(row) : null;
+                const sub = !customCell && !customSub && col.subText ? col.subText(row) : null;
+                const subColor = col.subTextColor ? col.subTextColor(row) : undefined;
                 const badge = col.badgeText ? col.badgeText(row) : null;
                 const customColor = col.color ? col.color(row) : undefined;
                 return (
@@ -551,26 +557,31 @@ export function DataTable<T = any>({
                       },
                     ]}
                   >
-                    <Text
-                      style={[
-                        s.tableTdText,
-                        textAlignStyle(col.align),
-                        {
-                          fontSize,
-                          fontWeight: col.bold ? 600 : 400,
-                          color: customColor || PDF_COLORS.inkBody,
-                        },
-                      ]}
-                    >
-                      {rawVal}
-                    </Text>
+                    {customCell ? (
+                      customCell
+                    ) : (
+                      <Text
+                        style={[
+                          s.tableTdText,
+                          textAlignStyle(col.align),
+                          {
+                            fontSize,
+                            fontWeight: col.bold ? 600 : 400,
+                            color: customColor || PDF_COLORS.inkBody,
+                          },
+                        ]}
+                      >
+                        {rawVal}
+                      </Text>
+                    )}
+                    {customSub}
                     {sub ? (
                       <Text
                         style={[
                           textAlignStyle(col.align),
                           {
                             fontSize: 6.75,
-                            color: PDF_COLORS.inkMuted,
+                            color: subColor || PDF_COLORS.inkMuted,
                             marginTop: 1.5,
                             lineHeight: 1.25,
                           },

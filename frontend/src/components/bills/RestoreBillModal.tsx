@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase';
 import { formatINR } from '../../lib/money';
 import { getErrorMessage } from '../../i18n';
 import { generateIdempotencyKey, formatConcurrencyError } from '../../lib/idempotency';
+import { broadcastSync } from '../../lib/syncEvents';
 import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
 import { useToast } from '../ui/Toast';
@@ -104,6 +105,7 @@ export const RestoreBillModal: React.FC<RestoreBillModalProps> = ({
         showToast(`Bill #${invoice.number} restored successfully!`, 'success');
       }
 
+      broadcastSync({ table: 'invoices', jobsUpdated: true });
       onOpenChange(false);
       onSuccess?.();
     } catch (err: any) {

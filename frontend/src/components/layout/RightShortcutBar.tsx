@@ -4,17 +4,16 @@ import { clsx } from 'clsx';
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  Building2,
   ChevronLeft,
   ChevronRight,
-  Keyboard,
   PlusCircle,
   RefreshCw,
-  Smartphone,
+  Tag,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { usePwa } from '../../context/PwaContext';
-import { useKeyboardShortcuts } from '../../context/KeyboardShortcutContext';
 import { invalidatePageCache } from '../../lib/pageCache';
 import { useToast } from '../ui/Toast';
 
@@ -34,8 +33,6 @@ export const RightShortcutBar: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { business, member } = useAuth();
-  const { isInstalled, openInstallModal } = usePwa();
-  const { isShortcutsHelpOpen, setShortcutsHelpOpen } = useKeyboardShortcuts();
   const { showToast } = useToast();
 
   const isStaff = member?.role === 'STAFF';
@@ -171,52 +168,75 @@ export const RightShortcutBar: React.FC = () => {
 
           {dottedSeparator}
 
-          {/* 5. Install Simplify App */}
+          {/* 5. Customers */}
           <button
             type="button"
-            onClick={() => openInstallModal()}
-            title={isInstalled ? 'Simplify App (Installed)' : 'Install Simplify App'}
-            aria-label="Install Simplify App"
+            onClick={() => navigate('/customers')}
+            title="Customers"
+            aria-label="Customers"
             className={clsx(
               iconBtnBase,
-              'text-[#6B7280] hover:text-[#0F766E] hover:bg-[#EAF2F1]/70'
-            )}
-          >
-            <Smartphone className="w-[18px] h-[18px] stroke-[1.9]" />
-          </button>
-
-          {/* 6. Keyboard Shortcuts */}
-          <button
-            type="button"
-            onClick={() => setShortcutsHelpOpen(true)}
-            title="Keyboard Shortcuts"
-            aria-label="Keyboard Shortcuts"
-            className={clsx(
-              iconBtnBase,
-              isShortcutsHelpOpen
+              location.pathname.startsWith('/customers')
                 ? 'bg-[#EAF2F1] text-[#0F766E] shadow-[0_1px_2px_rgba(15,118,110,0.05)]'
                 : 'text-[#6B7280] hover:text-text hover:bg-[#F3F4F6]'
             )}
           >
-            <Keyboard className="w-[18px] h-[18px] stroke-[1.9]" />
+            <Users className="w-[18px] h-[18px] stroke-[1.9]" />
           </button>
 
-          {/* 7. Recently Deleted (Red, Owner only) */}
+          {/* 6. Vendors (Owner/Accountant only) */}
           {!isStaff && (
             <button
               type="button"
-              onClick={() => navigate('/recently-deleted')}
-              title="Recently Deleted"
-              aria-label="Recently Deleted"
+              onClick={() => navigate('/vendors')}
+              title="Vendors"
+              aria-label="Vendors"
               className={clsx(
                 iconBtnBase,
-                location.pathname.startsWith('/recently-deleted')
-                  ? 'bg-rose-100/80 text-rose-700 shadow-[0_1px_2px_rgba(225,29,72,0.08)]'
-                  : 'text-rose-600 hover:text-rose-700 hover:bg-rose-50'
+                location.pathname.startsWith('/vendors')
+                  ? 'bg-[#EAF2F1] text-[#0F766E] shadow-[0_1px_2px_rgba(15,118,110,0.05)]'
+                  : 'text-[#6B7280] hover:text-text hover:bg-[#F3F4F6]'
               )}
             >
-              <Trash2 className="w-[18px] h-[18px] stroke-[1.9]" />
+              <Building2 className="w-[18px] h-[18px] stroke-[1.9]" />
             </button>
+          )}
+
+          {/* 7. Services */}
+          <button
+            type="button"
+            onClick={() => navigate('/services')}
+            title="Services"
+            aria-label="Services"
+            className={clsx(
+              iconBtnBase,
+              location.pathname.startsWith('/services')
+                ? 'bg-[#EAF2F1] text-[#0F766E] shadow-[0_1px_2px_rgba(15,118,110,0.05)]'
+                : 'text-[#6B7280] hover:text-text hover:bg-[#F3F4F6]'
+            )}
+          >
+            <Tag className="w-[18px] h-[18px] stroke-[1.9]" />
+          </button>
+
+          {/* 8. Recently Deleted (Red, Owner/Accountant only) */}
+          {!isStaff && (
+            <>
+              {dottedSeparator}
+              <button
+                type="button"
+                onClick={() => navigate('/recently-deleted')}
+                title="Recently Deleted"
+                aria-label="Recently Deleted"
+                className={clsx(
+                  iconBtnBase,
+                  location.pathname.startsWith('/recently-deleted')
+                    ? 'bg-rose-100/80 text-rose-700 shadow-[0_1px_2px_rgba(225,29,72,0.08)]'
+                    : 'text-rose-600 hover:text-rose-700 hover:bg-rose-50'
+                )}
+              >
+                <Trash2 className="w-[18px] h-[18px] stroke-[1.9]" />
+              </button>
+            </>
           )}
         </div>
 

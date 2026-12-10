@@ -6,13 +6,9 @@ import { RightShortcutBar } from '../RightShortcutBar';
 
 const {
   navigateMock,
-  openInstallModalMock,
-  setShortcutsHelpOpenMock,
   authState,
 } = vi.hoisted(() => ({
   navigateMock: vi.fn(),
-  openInstallModalMock: vi.fn(),
-  setShortcutsHelpOpenMock: vi.fn(),
   authState: {
     business: { id: 'biz-1', name: 'Simplify Shop' },
     member: { id: 'mem-1', role: 'OWNER', name: 'Owner' },
@@ -29,20 +25,6 @@ vi.mock('react-router-dom', async () => {
 
 vi.mock('../../../context/AuthContext', () => ({
   useAuth: () => authState,
-}));
-
-vi.mock('../../../context/PwaContext', () => ({
-  usePwa: () => ({
-    isInstalled: false,
-    openInstallModal: openInstallModalMock,
-  }),
-}));
-
-vi.mock('../../../context/KeyboardShortcutContext', () => ({
-  useKeyboardShortcuts: () => ({
-    isShortcutsHelpOpen: false,
-    setShortcutsHelpOpen: setShortcutsHelpOpenMock,
-  }),
 }));
 
 vi.mock('../../receipts/ReceivePaymentSheet', () => ({
@@ -75,7 +57,7 @@ describe('RightShortcutBar', () => {
       </MemoryRouter>
     );
 
-  it('renders all 7 icon-only shortcuts with no visible text and Recently Deleted in red', () => {
+  it('renders all 8 icon-only shortcuts without mobile app or keyboard shortcuts, and Recently Deleted in red', () => {
     renderBar('/');
 
     const bar = screen.getByLabelText('Quick shortcuts bar');
@@ -86,8 +68,9 @@ describe('RightShortcutBar', () => {
       'Refresh',
       'Receive Payment',
       'Pay Vendor',
-      'Install Simplify App',
-      'Keyboard Shortcuts',
+      'Customers',
+      'Vendors',
+      'Services',
       'Recently Deleted',
     ];
 
@@ -98,11 +81,14 @@ describe('RightShortcutBar', () => {
       expect(btn.textContent?.trim()).toBe('');
     });
 
+    expect(screen.queryByRole('button', { name: 'Install Simplify App' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Keyboard Shortcuts' })).not.toBeInTheDocument();
+
     const deletedBtn = screen.getByRole('button', { name: 'Recently Deleted' });
     expect(deletedBtn.className).toContain('text-rose-600');
   });
 
-  it('wires New Bill, Refresh, Receive Payment, Pay Vendor, Install App, Keyboard Shortcuts & Recently Deleted actions', async () => {
+  it('wires New Bill, Refresh, Receive Payment, Pay Vendor, Customers, Vendors, Services & Recently Deleted actions', async () => {
     const syncSpy = vi.fn();
     window.addEventListener('simplify:sync', syncSpy);
 
@@ -120,11 +106,14 @@ describe('RightShortcutBar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pay Vendor' }));
     expect(await screen.findByTestId('pay-vendor-sheet')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Install Simplify App' }));
-    expect(openInstallModalMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Customers' }));
+    expect(navigateMock).toHaveBeenCalledWith('/customers');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Keyboard Shortcuts' }));
-    expect(setShortcutsHelpOpenMock).toHaveBeenCalledWith(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Vendors' }));
+    expect(navigateMock).toHaveBeenCalledWith('/vendors');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Services' }));
+    expect(navigateMock).toHaveBeenCalledWith('/services');
 
     fireEvent.click(screen.getByRole('button', { name: 'Recently Deleted' }));
     expect(navigateMock).toHaveBeenCalledWith('/recently-deleted');
@@ -154,13 +143,16 @@ describe('RightShortcutBar', () => {
     expect(localStorage.getItem('simplify_right_bar_collapsed')).toBe('false');
   });
 
-  it('hides Pay Vendor and Recently Deleted for STAFF role', () => {
+  it('hides Pay Vendor, Vendors, and Recently Deleted for STAFF role while keeping Customers and Services', () => {
     authState.member = { id: 'mem-staff', role: 'STAFF', name: 'Staff' };
     renderBar('/');
 
     expect(screen.getByRole('button', { name: 'New Bill' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Receive Payment' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Customers' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Services' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Pay Vendor' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Vendors' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Recently Deleted' })).not.toBeInTheDocument();
   });
 });

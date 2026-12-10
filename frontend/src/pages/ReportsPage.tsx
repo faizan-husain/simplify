@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { getPageCache, pageCacheKey, setPageCache } from '../lib/pageCache';
 import { formatINR } from '../lib/money';
 import { formatDate, getFYLabel } from '../lib/dates';
 import { getErrorMessage } from '../i18n';
 import { useAuth } from '../context/AuthContext';
+import { useOnSync } from '../hooks/useRealtimeSync';
 import { useToast } from '../components/ui/Toast';
 import { Select } from '../components/ui/Select';
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs';
@@ -62,11 +64,46 @@ export const ReportsPage: React.FC = () => {
   const { role, business } = useAuth();
   const { showToast } = useToast();
   const reportPrintRef = useRef<HTMLDivElement>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const currentFY = getFYLabel(new Date());
+  const VALID_REPORT_TABS: ReportTab[] = [
+    'pnl',
+    'ledger',
+    'cash_bank',
+    'invoices',
+    'receipts',
+    'payments',
+    'expenses',
+    'outstanding',
+    'loans',
+    'jobs',
+    'commission',
+  ];
 
   // Navigation & filtering states
-  const [activeTab, setActiveTab] = useState<ReportTab>('pnl');
+  const [activeTab, setActiveTab] = useState<ReportTab>(() => {
+    const tParam = searchParams.get('tab') as ReportTab | null;
+    return tParam && VALID_REPORT_TABS.includes(tParam) ? tParam : 'pnl';
+  });
+
+  useEffect(() => {
+    const tParam = searchParams.get('tab') as ReportTab | null;
+    if (tParam && VALID_REPORT_TABS.includes(tParam) && tParam !== activeTab) {
+      setActiveTab(tParam);
+      setReportData(null);
+      setPartySearch('');
+    }
+  }, [searchParams]);
+
+  const handleReportTabChange = (val: ReportTab) => {
+    setActiveTab(val);
+    setReportData(null);
+    setPartySearch('');
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', val);
+    setSearchParams(next, { replace: true });
+  };
   const [ledgerSubTab, setLedgerSubTab] = useState<LedgerSubTab>('customer');
   const [selectedFY, setSelectedFY] = useState(currentFY);
 
@@ -242,6 +279,10 @@ export const ReportsPage: React.FC = () => {
   useEffect(() => {
     loadReport(Boolean(!partySearch.trim() && getPageCache(getCurrentReportCacheKey())));
   }, [activeTab, ledgerSubTab, selectedFY, pnlPeriod, regPeriod, jobStatusFilter, selectedStaffId, invoiceStatusFilter, business?.id]);
+
+  useOnSync(() => {
+    loadReport(true);
+  });
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -704,11 +745,7 @@ export const ReportsPage: React.FC = () => {
             { value: 'commission', label: 'Commission' },
           ]}
           value={activeTab}
-          onChange={(val) => {
-            setActiveTab(val as ReportTab);
-            setReportData(null);
-            setPartySearch('');
-          }}
+          onChange={(val) => handleReportTabChange(val as ReportTab)}
         />
       </div>
 
@@ -716,11 +753,7 @@ export const ReportsPage: React.FC = () => {
       <div className="hidden md:block print:hidden">
         <Tabs
           value={activeTab}
-          onValueChange={(val) => {
-            setActiveTab(val as ReportTab);
-            setReportData(null);
-            setPartySearch('');
-          }}
+          onValueChange={(val) => handleReportTabChange(val as ReportTab)}
         >
           <TabsList className="w-full flex-wrap h-auto gap-1 border-0 border-b-0">
             <TabsTrigger value="pnl" className="flex-1 min-w-[70px]">P&amp;L</TabsTrigger>

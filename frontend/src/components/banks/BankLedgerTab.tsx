@@ -10,6 +10,7 @@ import { Skeleton } from '../ui/Skeleton';
 import { Select } from '../ui/Select';
 import { useToast } from '../ui/Toast';
 import { useAuth } from '../../context/AuthContext';
+import { useOnSync } from '../../hooks/useRealtimeSync';
 import { NewBankAccountModal } from './NewBankAccountModal';
 import { CashOpeningBalanceModal } from './CashOpeningBalanceModal';
 import { TransferMoneyModal, TransferType } from './TransferMoneyModal';
@@ -145,8 +146,8 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
 
   const isCashSelected = selectedBankId === 'CASH';
 
-  const fetchData = async () => {
-    setLoading(true);
+  const fetchData = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const now = new Date();
       let fromDate: string | null = null;
@@ -208,6 +209,10 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
   useEffect(() => {
     fetchData();
   }, [selectedBankId, period, selectedFY]);
+
+  useOnSync(() => {
+    fetchData(true);
+  }, ['money_transfers', 'bank_accounts', 'receipts', 'receipt_allocations', 'payments', 'expenses', 'loan_repayments', 'staff_payouts']);
 
   const handleOpenTransfer = (t: TransferType) => {
     setTransferInitialType(t);

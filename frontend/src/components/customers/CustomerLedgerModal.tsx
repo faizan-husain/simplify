@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { clsx } from 'clsx';
 import { supabase } from '../../lib/supabase';
 import { formatINR } from '../../lib/money';
-import { formatDate } from '../../lib/dates';
+import { formatDate, formatInputDate, getLedgerPeriodBounds } from '../../lib/dates';
+import { buildCustomerLedgerEntriesWithBalances } from '../documents/pdf/templates/StatementPdf';
 import { getErrorMessage, t } from '../../i18n';
 import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
@@ -33,7 +34,7 @@ interface LedgerSummary {
 
 interface LedgerEntry {
   entry_date: string;
-  type: 'OPENING_BALANCE' | 'INVOICE' | 'RECEIPT';
+  type: 'OPENING_BALANCE' | 'CLOSING_BALANCE' | 'INVOICE' | 'RECEIPT';
   ref_id?: string | null;
   ref_number: string;
   description: string;
@@ -80,49 +81,25 @@ export const CustomerLedgerModal: React.FC<CustomerLedgerModalProps> = ({
   const [customFrom, setCustomFrom] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() - 30);
-    return d.toISOString().split('T')[0];
+    return formatInputDate(d);
   });
-  const [customTo, setCustomTo] = useState(() => new Date().toISOString().split('T')[0]);
+  const [customTo, setCustomTo] = useState('');
 
   const [customer, setCustomer] = useState<CustomerInfo | null>(null);
   const [business, setBusiness] = useState<BusinessInfo | null>(null);
   const [summary, setSummary] = useState<LedgerSummary | null>(null);
   const [entries, setEntries] = useState<LedgerEntry[]>([]);
 
-  const getDateBounds = (p: PeriodType): { fromDate: string | null; toDate: string | null } => {
-    const now = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const toYMD = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-
-    if (p === 'TODAY') {
-      const todayStr = toYMD(now);
-      return { fromDate: todayStr, toDate: todayStr };
-    }
-    if (p === 'MONTH') {
-      const first = new Date(now.getFullYear(), now.getMonth(), 1);
-      const last = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-      return { fromDate: toYMD(first), toDate: toYMD(last) };
-    }
-    if (p === 'YEAR') {
-      const currentYear = now.getFullYear();
-      const isPostApril = now.getMonth() >= 3;
-      const startYear = isPostApril ? currentYear : currentYear - 1;
-      return {
-        fromDate: `${startYear}-04-01`,
-        toDate: `${startYear + 1}-03-31`,
-      };
-    }
-    if (p === 'CUSTOM') {
-      return { fromDate: customFrom || null, toDate: customTo || null };
-    }
-    return { fromDate: null, toDate: null };
+  const getDateBounds = (p: PeriodType): { fromDate: string | null; toDate: string | null; closingDate: string } => {
+    const { fromDate, toDate, closingDate } = getLedgerPeriodBounds(p, customFrom, customTo);
+    return { fromDate, toDate, closingDate };
   };
 
   const fetchLedger = async () => {
     if (!open || !customerId) return;
     setLoading(true);
     try {
-      const { fromDate, toDate } = getDateBounds(period);
+      const { fromDate, toDate, closingDate } = getDateBounds(period);
       const { data, error } = await supabase.rpc('customer_ledger', {
         customer_id: customerId,
         p_from_date: fromDate,
@@ -134,14 +111,15 @@ export const CustomerLedgerModal: React.FC<CustomerLedgerModalProps> = ({
       setCustomer(res.customer);
       setBusiness(res.business);
       setSummary(res.summary);
-      const sortedEntries = [...(res.entries || [])].sort((a: any, b: any) => {
-        if (a?.type === 'OPENING_BALANCE' && b?.type !== 'OPENING_BALANCE') return -1;
-        if (b?.type === 'OPENING_BALANCE' && a?.type !== 'OPENING_BALANCE') return 1;
-        const dateCmp = String(a?.entry_date || '').localeCompare(String(b?.entry_date || ''));
-        if (dateCmp !== 0) return dateCmp;
-        return String(a?.sort_ts || a?.created_at || '').localeCompare(String(b?.sort_ts || b?.created_at || ''));
-      });
-      setEntries(sortedEntries);
+      setEntries(
+        buildCustomerLedgerEntriesWithBalances({
+          entries: res.entries || [],
+          summary: res.summary,
+          fromDate,
+          toDate,
+          closingDate,
+        })
+      );
     } catch (err: any) {
       showToast(getErrorMessage(err.message), 'error');
     } finally {
@@ -160,13 +138,17 @@ export const CustomerLedgerModal: React.FC<CustomerLedgerModalProps> = ({
       import('../documents/pdf/templates/StatementPdf'),
       simplifyScriptLogo(),
     ]);
+    const { fromDate, toDate, closingDate, label } = getLedgerPeriodBounds(period, customFrom, customTo);
     const props = buildCustomerLedgerStatementProps({
       business,
       customer,
-      periodLabel: getPeriodLabel(),
-      showOpening: period === 'YEAR' || Number(summary?.opening_balance || 0) !== 0,
+      periodLabel: label,
+      showOpening: period !== 'ALL' || Number(summary?.opening_balance || 0) !== 0,
       summary,
       entries,
+      fromDate,
+      toDate,
+      closingDate,
     });
     return await renderPdf(<StatementPdf {...props} simplifyLogo={simplifyLogo} />);
   };
@@ -206,11 +188,7 @@ export const CustomerLedgerModal: React.FC<CustomerLedgerModalProps> = ({
   };
 
   const getPeriodLabel = (): string => {
-    if (period === 'TODAY') return 'Today';
-    if (period === 'MONTH') return 'This Month';
-    if (period === 'YEAR') return 'Financial Year 2026-27';
-    if (period === 'CUSTOM') return `${formatDate(customFrom)} – ${formatDate(customTo)}`;
-    return 'All Time';
+    return getLedgerPeriodBounds(period, customFrom, customTo).label;
   };
 
   const handleShareWhatsApp = () => {
@@ -466,7 +444,7 @@ export const CustomerLedgerModal: React.FC<CustomerLedgerModalProps> = ({
                     <tr
                       key={idx}
                       className={
-                        e.type === 'OPENING_BALANCE'
+                        e.type === 'OPENING_BALANCE' || e.type === 'CLOSING_BALANCE'
                           ? 'bg-surface-2/40 font-medium'
                           : 'hover:bg-surface-2/50 transition-colors'
                       }
@@ -487,13 +465,15 @@ export const CustomerLedgerModal: React.FC<CustomerLedgerModalProps> = ({
                         >
                           {e.type === 'OPENING_BALANCE'
                             ? 'Opening'
-                            : e.type === 'INVOICE'
-                              ? 'Bill'
-                              : 'Receipt'}
+                            : e.type === 'CLOSING_BALANCE'
+                              ? 'Closing'
+                              : e.type === 'INVOICE'
+                                ? 'Bill'
+                                : 'Receipt'}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 text-text">
-                        {e.type === 'OPENING_BALANCE' ? (
+                        {e.type === 'OPENING_BALANCE' || e.type === 'CLOSING_BALANCE' ? (
                           <span className="text-text font-medium">{e.description}</span>
                         ) : (
                           <span>

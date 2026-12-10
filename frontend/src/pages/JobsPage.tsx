@@ -7,6 +7,7 @@ import { formatINR } from '../lib/money';
 import { t, getErrorMessage } from '../i18n';
 import { getWhatsAppUrl } from '../lib/auth';
 import { useAuth } from '../context/AuthContext';
+import { useOnSync } from '../hooks/useRealtimeSync';
 import { useToast } from '../components/ui/Toast';
 import { Input } from '../components/ui/Input';
 import { Button } from '../components/ui/Button';
@@ -149,11 +150,20 @@ export const JobsPage: React.FC = () => {
     return () => clearTimeout(timer);
   }, [activeTab, search, selectedServiceId, sortOrder, business?.id]);
 
-  // Live auto-refresh silently without flashing skeleton when returning to tab or updating jobs
+  // Live auto-refresh silently without flashing skeleton or stale closures
+  const refreshJobsSilent = () => {
+    loadJobs(true);
+    loadJobTypes();
+  };
+
+  useOnSync(
+    refreshJobsSilent,
+    ['jobs', 'job_steps', 'invoices', 'invoice_items', 'customers', 'services', 'job_type_steps', 'members', 'commission_entries']
+  );
+
   useEffect(() => {
     const handleRefresh = () => {
-      loadJobs(true);
-      loadJobTypes();
+      refreshJobsSilent();
     };
 
     window.addEventListener('simplify:jobs_updated', handleRefresh);
@@ -170,7 +180,7 @@ export const JobsPage: React.FC = () => {
     try {
       bc = new BroadcastChannel('simplify_events');
       bc.onmessage = (msg) => {
-        if (msg.data?.type === 'jobs_updated') {
+        if (msg.data?.type === 'jobs_updated' || msg.data?.type === 'sync') {
           handleRefresh();
         }
       };
@@ -184,7 +194,7 @@ export const JobsPage: React.FC = () => {
       window.removeEventListener('storage', handleStorage);
       bc?.close();
     };
-  }, [activeTab, search, selectedServiceId, sortOrder]);
+  }, [activeTab, search, selectedServiceId, sortOrder, business?.id]);
 
   const handleEnableJobManagement = async () => {
     if (!business) return;

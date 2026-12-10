@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import { useOnSync } from '../hooks/useRealtimeSync';
 import { useToast } from '../components/ui/Toast';
 import { Skeleton } from '../components/ui/Skeleton';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -25,8 +26,8 @@ export const RecentlyDeletedPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [restoringId, setRestoringId] = useState<string | null>(null);
 
-  const fetchDeleted = async () => {
-    setLoading(true);
+  const fetchDeleted = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const { data, error } = await supabase.rpc('list_recently_deleted');
       if (error) throw error;
@@ -43,6 +44,12 @@ export const RecentlyDeletedPage: React.FC = () => {
       fetchDeleted();
     }
   }, [role]);
+
+  useOnSync(() => {
+    if (role === 'OWNER') {
+      fetchDeleted(true);
+    }
+  });
 
   const handleRestore = async (table: string, id: string) => {
     setRestoringId(id);
