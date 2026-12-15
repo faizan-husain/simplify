@@ -7,6 +7,8 @@ import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { AmountInput } from '../ui/AmountInput';
 import { useToast } from '../ui/Toast';
+import { useOptionalAuth } from '../../context/AuthContext';
+import { resolveDefaultBankId } from '../../lib/bankDefaults';
 import { Database } from '../../types/supabase';
 
 type ExpenseCategory = Database['public']['Tables']['expense_categories']['Row'];
@@ -26,6 +28,7 @@ export const NewExpenseModal: React.FC<NewExpenseModalProps> = ({
   expenseToEdit,
   onSuccess,
 }) => {
+  const { business } = useOptionalAuth();
   const { showToast } = useToast();
 
   const [categories, setCategories] = useState<ExpenseCategory[]>([]);
@@ -69,7 +72,8 @@ export const NewExpenseModal: React.FC<NewExpenseModalProps> = ({
 
     supabase
       .from('bank_accounts')
-      .select('id, bank_name, account_name, account_number')
+      .select('id, bank_name, account_name, account_number, active')
+      .eq('active', true)
       .is('deleted_at', null)
       .order('bank_name')
       .then(({ data }) => {
@@ -77,11 +81,11 @@ export const NewExpenseModal: React.FC<NewExpenseModalProps> = ({
         setBankAccounts(bList);
         if (expenseToEdit?.bank_account_id) {
           setSelectedBankId(expenseToEdit.bank_account_id);
-        } else if (bList.length > 0 && !selectedBankId) {
-          setSelectedBankId(bList[0].id);
+        } else {
+          setSelectedBankId(resolveDefaultBankId(bList, business?.default_bank_account_id));
         }
       });
-  }, [open, expenseToEdit]);
+  }, [open, expenseToEdit, business?.default_bank_account_id]);
 
   // Pre-fill state only when opening or switching record (never reset while typing on tab switch)
   useEffect(() => {
@@ -111,6 +115,7 @@ export const NewExpenseModal: React.FC<NewExpenseModalProps> = ({
       setPayee('');
       setNotes('');
       setExpenseDate(new Date().toISOString().split('T')[0]);
+      setSelectedBankId(resolveDefaultBankId(bankAccounts, business?.default_bank_account_id));
     }
   }, [open, expenseToEdit]);
 

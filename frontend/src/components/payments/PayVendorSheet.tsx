@@ -11,6 +11,8 @@ import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { useToast } from '../ui/Toast';
+import { useOptionalAuth } from '../../context/AuthContext';
+import { resolveDefaultBankId } from '../../lib/bankDefaults';
 import { VendorFormSheet, VendorRecord } from '../vendors/VendorFormSheet';
 
 export interface OutstandingVendorBill {
@@ -70,6 +72,7 @@ export const PayVendorSheet: React.FC<PayVendorSheetProps> = ({
   editingPayment = null,
   onSuccess,
 }) => {
+  const { business } = useOptionalAuth();
   const { showToast } = useToast();
   const idempotencyKeyRef = useRef<string>(generateIdempotencyKey('vpay'));
 
@@ -148,10 +151,10 @@ export const PayVendorSheet: React.FC<PayVendorSheetProps> = ({
 
       const bList = bData || [];
       setBankAccounts(bList);
-      if (bList.length > 0 && !editingPayment?.bank_account_id) {
-        setSelectedBankId(bList[0].id);
-      } else if (editingPayment?.bank_account_id) {
+      if (editingPayment?.bank_account_id) {
         setSelectedBankId(editingPayment.bank_account_id);
+      } else {
+        setSelectedBankId(resolveDefaultBankId(bList, business?.default_bank_account_id));
       }
 
       const vList: VendorPaymentOption[] = Array.isArray(vSummary) ? (vSummary as any[]) : [];

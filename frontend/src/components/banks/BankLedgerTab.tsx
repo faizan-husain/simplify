@@ -11,6 +11,7 @@ import { Select } from '../ui/Select';
 import { useToast } from '../ui/Toast';
 import { useAuth } from '../../context/AuthContext';
 import { useOnSync } from '../../hooks/useRealtimeSync';
+import { broadcastSync } from '../../lib/syncEvents';
 import { NewBankAccountModal } from './NewBankAccountModal';
 import { CashOpeningBalanceModal } from './CashOpeningBalanceModal';
 import { TransferMoneyModal, TransferType } from './TransferMoneyModal';
@@ -43,7 +44,7 @@ export interface BankLedgerTabProps {
 }
 
 export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
-  const { business } = useAuth();
+  const { business, refreshProfile } = useAuth();
   const { showToast } = useToast();
   const printRef = useRef<HTMLDivElement>(null);
 
@@ -247,6 +248,8 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
         p_id: bankAccountToDelete.id,
       });
       if (error) throw error;
+      await refreshProfile();
+      broadcastSync({ businessId: business?.id, table: 'bank_accounts' });
       showToast('Bank account removed.', 'success');
       if (selectedBankId === bankAccountToDelete.id) {
         setSelectedBankId(null);

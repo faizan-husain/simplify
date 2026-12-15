@@ -8,6 +8,8 @@ import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { AmountInput } from '../ui/AmountInput';
 import { useToast } from '../ui/Toast';
+import { useOptionalAuth } from '../../context/AuthContext';
+import { broadcastSync } from '../../lib/syncEvents';
 
 export interface NewBankAccountModalProps {
   open: boolean;
@@ -35,6 +37,7 @@ export const NewBankAccountModal: React.FC<NewBankAccountModalProps> = ({
   accountToEdit,
   onSuccess,
 }) => {
+  const { business, refreshProfile } = useOptionalAuth();
   const { showToast } = useToast();
 
   const [bankName, setBankName] = useState(COMMON_BANKS[0]);
@@ -128,6 +131,8 @@ export const NewBankAccountModal: React.FC<NewBankAccountModalProps> = ({
       const { error } = await supabase.rpc('save_bank_account', { payload });
       if (error) throw error;
 
+      await refreshProfile();
+      broadcastSync({ businessId: business?.id, table: 'bank_accounts' });
       showToast(
         accountToEdit ? 'Bank account updated successfully' : 'Bank account added successfully',
         'success'

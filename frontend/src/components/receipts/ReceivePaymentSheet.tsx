@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Decimal from 'decimal.js';
 import { supabase } from '../../lib/supabase';
 import { formatINR } from '../../lib/money';
+import { resolveDefaultBankId } from '../../lib/bankDefaults';
 import { formatDate } from '../../lib/dates';
 import { getErrorMessage } from '../../i18n';
 import { generateIdempotencyKey, formatConcurrencyError } from '../../lib/idempotency';
@@ -132,12 +133,10 @@ export const ReceivePaymentSheet: React.FC<ReceivePaymentSheetProps> = ({
         .order('bank_name', { ascending: true });
       const list = data || [];
       setBankAccounts(list);
-      if (list.length > 0 && !selectedBankId) {
-        setSelectedBankId(list[0].id);
-      }
+      setSelectedBankId(resolveDefaultBankId(list, business?.default_bank_account_id));
     };
     fetchBanks();
-  }, [open]);
+  }, [open, business?.default_bank_account_id]);
 
   const prevOpenRef = useRef(false);
 

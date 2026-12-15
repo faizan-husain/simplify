@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import { formatINR } from '../../lib/money';
 import { getErrorMessage } from '../../i18n';
+import { useAuth } from '../../context/AuthContext';
+import { resolveDefaultBankId } from '../../lib/bankDefaults';
 import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
@@ -30,6 +32,7 @@ export const EditReceiptModal: React.FC<EditReceiptModalProps> = ({
   receipt,
   onSuccess,
 }) => {
+  const { business } = useAuth();
   const { showToast } = useToast();
 
   const [receiptDate, setReceiptDate] = useState('');
@@ -44,15 +47,21 @@ export const EditReceiptModal: React.FC<EditReceiptModalProps> = ({
   const lastEditIdRef = useRef<string | null>(null);
 
   useEffect(() => {
+    if (!open) return;
     supabase
       .from('bank_accounts')
-      .select('id, bank_name, account_name, account_number')
+      .select('id, bank_name, account_name, account_number, active')
+      .eq('active', true)
       .is('deleted_at', null)
       .order('bank_name')
       .then(({ data }) => {
-        if (data) setBankAccounts(data);
+        const list = data || [];
+        setBankAccounts(list);
+        if (!receipt?.bank_account_id) {
+          setSelectedBankId((prev) => prev || resolveDefaultBankId(list, business?.default_bank_account_id));
+        }
       });
-  }, []);
+  }, [open, receipt?.bank_account_id, business?.default_bank_account_id]);
 
   useEffect(() => {
     if (!open) {
@@ -72,7 +81,9 @@ export const EditReceiptModal: React.FC<EditReceiptModalProps> = ({
       setReference(receipt.reference || '');
       setNotes(receipt.notes || '');
       setIncomeCategory(receipt.income_category || '');
-      setSelectedBankId(receipt.bank_account_id || '');
+      setSelectedBankId(
+        receipt.bank_account_id || resolveDefaultBankId(bankAccounts, business?.default_bank_account_id)
+      );
     }
   }, [receipt, open]);
 

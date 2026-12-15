@@ -35,6 +35,7 @@ export interface Database {
           logo_path: string | null;
           business_type: string | null;
           upi_id: string | null;
+          default_bank_account_id: string | null;
           invoice_prefix: string;
           invoice_start_number: number;
           numbering_mode: NumberingMode;

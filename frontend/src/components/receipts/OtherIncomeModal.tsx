@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
 import { getErrorMessage, t } from '../../i18n';
+import { useAuth } from '../../context/AuthContext';
+import { resolveDefaultBankId } from '../../lib/bankDefaults';
 import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
@@ -29,6 +31,7 @@ export const OtherIncomeModal: React.FC<OtherIncomeModalProps> = ({
   onOpenChange,
   onSuccess,
 }) => {
+  const { business } = useAuth();
   const { showToast } = useToast();
 
   const [category, setCategory] = useState(INCOME_CATEGORIES[0]);
@@ -45,16 +48,17 @@ export const OtherIncomeModal: React.FC<OtherIncomeModalProps> = ({
     if (open) {
       supabase
         .from('bank_accounts')
-        .select('id, bank_name, account_name, account_number')
+        .select('id, bank_name, account_name, account_number, active')
+        .eq('active', true)
         .is('deleted_at', null)
         .order('bank_name')
         .then(({ data }) => {
           const list = data || [];
           setBankAccounts(list);
-          if (list.length > 0) setSelectedBankId(list[0].id);
+          setSelectedBankId(resolveDefaultBankId(list, business?.default_bank_account_id));
         });
     }
-  }, [open]);
+  }, [open, business?.default_bank_account_id]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();

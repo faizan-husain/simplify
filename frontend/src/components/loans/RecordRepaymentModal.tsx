@@ -9,6 +9,8 @@ import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { AmountInput } from '../ui/AmountInput';
 import { useToast } from '../ui/Toast';
+import { useOptionalAuth } from '../../context/AuthContext';
+import { resolveDefaultBankId } from '../../lib/bankDefaults';
 
 export interface RecordRepaymentModalProps {
   open: boolean;
@@ -30,6 +32,7 @@ export const RecordRepaymentModal: React.FC<RecordRepaymentModalProps> = ({
   loan,
   onSuccess,
 }) => {
+  const { business } = useOptionalAuth();
   const { showToast } = useToast();
 
   const [principal, setPrincipal] = useState('');
@@ -47,18 +50,17 @@ export const RecordRepaymentModal: React.FC<RecordRepaymentModalProps> = ({
       idempotencyKeyRef.current = generateIdempotencyKey('loan_repay');
       supabase
         .from('bank_accounts')
-        .select('id, bank_name, account_name, account_number')
+        .select('id, bank_name, account_name, account_number, active')
+        .eq('active', true)
         .is('deleted_at', null)
         .order('bank_name')
         .then(({ data }) => {
           const list = data || [];
           setBankAccounts(list);
-          if (list.length > 0 && !selectedBankId) {
-            setSelectedBankId(list[0].id);
-          }
+          setSelectedBankId(resolveDefaultBankId(list, business?.default_bank_account_id));
         });
     }
-  }, [open]);
+  }, [open, business?.default_bank_account_id]);
 
   if (!loan) return null;
 

@@ -2,7 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import { useOnSync } from '../hooks/useRealtimeSync';
 import { usePwa } from '../context/PwaContext';
+import { BankAccountLike, formatBankAccountLabel, resolveDefaultBankId } from '../lib/bankDefaults';
+import { broadcastSync } from '../lib/syncEvents';
 import { useToast } from '../components/ui/Toast';
 import { Input } from '../components/ui/Input';
 import { Select } from '../components/ui/Select';
@@ -42,6 +45,7 @@ export const SettingsPage: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [isTemplatesOpen, setIsTemplatesOpen] = useState(false);
   const [isPinModalOpen, setIsPinModalOpen] = useState(false);
+  const [bankAccounts, setBankAccounts] = useState<BankAccountLike[]>([]);
 
   // Form State
   const [form, setForm] = useState({
@@ -51,6 +55,7 @@ export const SettingsPage: React.FC = () => {
     email: '',
     address: '',
     upi_id: '',
+    default_bank_account_id: '',
     invoice_prefix: 'INV-',
     numbering_mode: 'CONTINUOUS',
     default_terms_days: 0,
@@ -64,9 +69,32 @@ export const SettingsPage: React.FC = () => {
     red_days: 3,
   });
 
+  const loadBankAccounts = async () => {
+    const { data } = await supabase
+      .from('bank_accounts')
+      .select('id, bank_name, account_name, account_number, upi_id, active')
+      .eq('active', true)
+      .is('deleted_at', null)
+      .order('bank_name', { ascending: true });
+    setBankAccounts((data as BankAccountLike[]) || []);
+  };
+
+  useEffect(() => {
+    if (business?.id) {
+      void loadBankAccounts();
+    }
+  }, [business?.id]);
+
+  useOnSync(() => {
+    if (business?.id) {
+      void loadBankAccounts();
+    }
+  }, ['bank_accounts', 'businesses']);
+
   useEffect(() => {
     if (business) {
-      setForm({
+      setForm((prev) => ({
+        ...prev,
         name: business.name || '',
         owner_name: business.owner_name || '',
         mobile: business.mobile || '',
@@ -84,9 +112,16 @@ export const SettingsPage: React.FC = () => {
         job_management_enabled: Boolean(business.job_management_enabled),
         yellow_days: business.yellow_days || 5,
         red_days: business.red_days || 3,
-      });
+      }));
     }
   }, [business]);
+
+  useEffect(() => {
+    setForm((prev) => ({
+      ...prev,
+      default_bank_account_id: resolveDefaultBankId(bankAccounts, business?.default_bank_account_id),
+    }));
+  }, [bankAccounts, business?.default_bank_account_id]);
 
   const handleChange = (field: string, value: any) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -114,6 +149,7 @@ export const SettingsPage: React.FC = () => {
           email: form.email.trim(),
           address: form.address.trim(),
           upi_id: form.upi_id.trim(),
+          default_bank_account_id: form.default_bank_account_id || null,
           invoice_prefix: form.invoice_prefix.trim(),
           numbering_mode: form.numbering_mode,
           default_terms_days: Number(form.default_terms_days) || 0,
@@ -139,6 +175,7 @@ export const SettingsPage: React.FC = () => {
       }
 
       await refreshProfile();
+      broadcastSync({ businessId: business?.id, table: 'businesses' });
       showToast('Settings updated successfully', 'success');
     } catch (err: any) {
       showToast(err.message || 'Failed to update settings', 'error');
@@ -313,13 +350,65 @@ export const SettingsPage: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
-              <div className="lg:col-span-7 space-y-3">
+              <div className="lg:col-span-7 space-y-4">
                 <Input
                   label="UPI ID (VPA)"
                   placeholder="e.g. 9876543210@upi or business@okaxis"
                   value={form.upi_id}
                   onChange={(e) => handleChange('upi_id', e.target.value)}
                 />
+
+                {/* Default Bank Account for Online Transactions */}
+                <div className="pt-1">
+                  {bankAccounts.length === 0 ? (
+                    <div className="p-3.5 rounded-xl bg-[#EEF0F3] border-0 flex items-center justify-between gap-3">
+                      <div className="text-xs text-slate-600">
+                        <span className="font-semibold text-slate-800 block">Default Bank for Online Transactions</span>
+                        <span className="text-[11px] text-slate-500">
+                          No bank account added yet. Add a bank in Cash &amp; Bank to auto-select it.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => navigate('/money?tab=cash_bank')}
+                        className="px-3 py-1.5 rounded-lg bg-white text-[#0F766E] text-xs font-semibold shadow-2xs hover:bg-[#EAF2F1] transition-colors shrink-0 cursor-pointer"
+                      >
+                        Add Bank
+                      </button>
+                    </div>
+                  ) : bankAccounts.length === 1 ? (
+                    <Select
+                      label="Default Bank for Online Transactions"
+                      value={bankAccounts[0].id}
+                      onChange={() => {}}
+                      disabled
+                      options={[
+                        {
+                          value: bankAccounts[0].id,
+                          label: formatBankAccountLabel(bankAccounts[0]),
+                        },
+                      ]}
+                      hint="Only 1 bank account added — automatically selected as default across the app."
+                    />
+                  ) : (
+                    <Select
+                      label="Default Bank for Online Transactions"
+                      value={form.default_bank_account_id}
+                      onChange={(val) => handleChange('default_bank_account_id', val)}
+                      placeholder="Select default bank..."
+                      searchable={bankAccounts.length > 5}
+                      options={[
+                        { value: '', label: 'Ask every time (No default)' },
+                        ...bankAccounts.map((b) => ({
+                          value: b.id,
+                          label: formatBankAccountLabel(b),
+                        })),
+                      ]}
+                      hint="Pre-selected automatically whenever you record UPI, Bank, Card, or Cheque transactions."
+                    />
+                  )}
+                </div>
+
                 <div className="p-3.5 rounded-xl bg-[#EEF0F3] border-0 text-xs text-slate-600 space-y-1 shadow-2xs">
                   <div className="font-semibold text-slate-800 flex items-center gap-1.5">
                     <CheckCircle2 className="w-4 h-4 text-[#0F766E] shrink-0" />

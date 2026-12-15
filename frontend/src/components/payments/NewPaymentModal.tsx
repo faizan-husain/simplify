@@ -7,6 +7,8 @@ import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { AmountInput } from '../ui/AmountInput';
 import { useToast } from '../ui/Toast';
+import { useOptionalAuth } from '../../context/AuthContext';
+import { resolveDefaultBankId } from '../../lib/bankDefaults';
 import { Search, Plus, Banknote, Smartphone, Landmark, FileText, CreditCard } from 'lucide-react';
 import { Database } from '../../types/supabase';
 import { VendorFormSheet, VendorRecord } from '../vendors/VendorFormSheet';
@@ -36,6 +38,7 @@ export const NewPaymentModal: React.FC<NewPaymentModalProps> = ({
   paymentToEdit,
   onSuccess,
 }) => {
+  const { business } = useOptionalAuth();
   const { showToast } = useToast();
 
   const [vendors, setVendors] = useState<Vendor[]>([]);
@@ -82,12 +85,12 @@ export const NewPaymentModal: React.FC<NewPaymentModalProps> = ({
       setBankAccounts(bList);
       if (paymentToEdit?.bank_account_id) {
         setSelectedBankId(paymentToEdit.bank_account_id);
-      } else if (bList.length > 0 && !selectedBankId) {
-        setSelectedBankId(bList[0].id);
+      } else {
+        setSelectedBankId(resolveDefaultBankId(bList, business?.default_bank_account_id));
       }
     };
     fetchData();
-  }, [open, prefillVendorId, paymentToEdit]);
+  }, [open, prefillVendorId, paymentToEdit, business?.default_bank_account_id]);
 
   // Pre-fill state only when opening or switching record (never reset while typing on tab switch)
   useEffect(() => {

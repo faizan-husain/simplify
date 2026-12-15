@@ -16,6 +16,8 @@ import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { useToast } from '../ui/Toast';
+import { useOptionalAuth } from '../../context/AuthContext';
+import { resolveDefaultBankId } from '../../lib/bankDefaults';
 import { VendorFormSheet, VendorRecord } from '../vendors/VendorFormSheet';
 
 export interface VendorBillItemRecord {
@@ -78,6 +80,7 @@ export const NewVendorBillSheet: React.FC<NewVendorBillSheetProps> = ({
   editingBill,
   onSuccess,
 }) => {
+  const { business } = useOptionalAuth();
   const { showToast } = useToast();
   const idempotencyKeyRef = useRef<string>(generateIdempotencyKey('vbill'));
 
@@ -232,9 +235,7 @@ export const NewVendorBillSheet: React.FC<NewVendorBillSheetProps> = ({
       setInvoices((invData || []) as any[]);
       const bList = bData || [];
       setBankAccounts(bList);
-      if (bList.length > 0 && !selectedBankId) {
-        setSelectedBankId(bList[0].id);
-      }
+      setSelectedBankId(resolveDefaultBankId(bList, business?.default_bank_account_id));
 
       if (editingBill) {
         const matched = vList.find((v) => v.id === editingBill.vendor_id) || editingBill.vendors || null;

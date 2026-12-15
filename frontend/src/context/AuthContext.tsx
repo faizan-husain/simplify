@@ -15,7 +15,7 @@ interface AuthContextType {
   business: Business | null;
   role: 'OWNER' | 'STAFF' | null;
   loading: boolean;
-  refreshProfile: () => Promise<void>;
+  refreshProfile: (silent?: boolean) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -235,4 +235,20 @@ export const useAuth = () => {
     throw new Error('useAuth must be used within an AuthProvider');
   }
   return context;
+};
+
+export const useOptionalAuth = (): AuthContextType => {
+  const context = useContext(AuthContext);
+  return (
+    context ?? {
+      user: null,
+      session: null,
+      member: null,
+      business: null,
+      role: null,
+      loading: false,
+      refreshProfile: async () => {},
+      signOut: async () => {},
+    }
+  );
 };

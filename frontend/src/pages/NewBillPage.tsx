@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { broadcastSync } from '../lib/syncEvents';
 import { computeBillTotals, computeLineAmount, formatINR, validateQuantityPrecision } from '../lib/money';
+import { resolveDefaultBankId } from '../lib/bankDefaults';
 import { formatInputDate, getFYLabel } from '../lib/dates';
 import { addDays, parseISO } from 'date-fns';
 import { normaliseMobile, isValidIndianMobile } from '../lib/auth';
@@ -235,7 +236,7 @@ export const NewBillPage: React.FC = () => {
     setDiscountValue('');
     setPaidNow('');
     setPaymentMode('CASH');
-    setSelectedBankId('');
+    setSelectedBankId(resolveDefaultBankId(bankAccounts, business?.default_bank_account_id));
     setNotes('');
     setShowNotes(false);
     setIsWalkIn(true);
@@ -310,14 +311,15 @@ export const NewBillPage: React.FC = () => {
 
     supabase
       .from('bank_accounts')
-      .select('id, bank_name, account_name, account_number, upi_id')
+      .select('id, bank_name, account_name, account_number, upi_id, active')
+      .eq('active', true)
       .is('deleted_at', null)
       .order('bank_name')
       .then(({ data }) => {
         const list = (data as any) || [];
         setBankAccounts(list);
-        if (list.length > 0) {
-          setSelectedBankId(list[0].id);
+        if (!editInvoiceId) {
+          setSelectedBankId(resolveDefaultBankId(list, business?.default_bank_account_id));
         }
       });
 
@@ -344,6 +346,13 @@ export const NewBillPage: React.FC = () => {
       }
     }
   }, [editInvoiceId]);
+
+  useEffect(() => {
+    if (!editInvoiceId && bankAccounts.length > 0 && !selectedBankId) {
+      const defId = resolveDefaultBankId(bankAccounts, business?.default_bank_account_id);
+      if (defId) setSelectedBankId(defId);
+    }
+  }, [editInvoiceId, bankAccounts, business?.default_bank_account_id]);
 
   // Load existing invoice for editing
   useEffect(() => {
@@ -468,7 +477,7 @@ export const NewBillPage: React.FC = () => {
           if (existingReceipt?.bank_account_id) {
             setSelectedBankId(existingReceipt.bank_account_id);
           } else if (modeToSet !== 'CASH' && bankAccounts.length > 0) {
-            setSelectedBankId(bankAccounts[0].id);
+            setSelectedBankId(resolveDefaultBankId(bankAccounts, business?.default_bank_account_id));
           }
         } else {
           setPaidNow('');

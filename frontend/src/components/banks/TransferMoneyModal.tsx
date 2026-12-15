@@ -8,6 +8,8 @@ import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { AmountInput } from '../ui/AmountInput';
 import { useToast } from '../ui/Toast';
+import { useOptionalAuth } from '../../context/AuthContext';
+import { resolveDefaultBankId } from '../../lib/bankDefaults';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -44,6 +46,7 @@ export const TransferMoneyModal: React.FC<TransferMoneyModalProps> = ({
   initialType = 'CASH_TO_BANK',
   onSuccess,
 }) => {
+  const { business } = useOptionalAuth();
   const { showToast } = useToast();
 
   const [type, setType] = useState<TransferType>(initialType);
@@ -68,37 +71,46 @@ export const TransferMoneyModal: React.FC<TransferMoneyModalProps> = ({
       setNotes('');
       setTransferDate(new Date().toISOString().split('T')[0]);
 
+      const preferredBankId =
+        resolveDefaultBankId(bankAccounts, business?.default_bank_account_id) ||
+        bankAccounts[0]?.id ||
+        '';
+
       if (bankAccounts.length > 0) {
         if (initialType === 'CASH_TO_BANK') {
-          setToBankId(bankAccounts[0].id);
+          setToBankId(preferredBankId);
           setFromBankId('');
         } else if (initialType === 'BANK_TO_CASH') {
-          setFromBankId(bankAccounts[0].id);
+          setFromBankId(preferredBankId);
           setToBankId('');
         } else if (initialType === 'BANK_TO_BANK') {
-          setFromBankId(bankAccounts[0].id);
-          setToBankId(bankAccounts.length > 1 ? bankAccounts[1].id : '');
+          setFromBankId(preferredBankId);
+          setToBankId(bankAccounts.find((b) => b.id !== preferredBankId)?.id || '');
         }
       }
     }
-  }, [open, initialType, bankAccounts]);
+  }, [open, initialType, bankAccounts, business?.default_bank_account_id]);
 
   // When type changes, auto-select appropriate defaults
   const handleTypeChange = (newType: TransferType) => {
     setType(newType);
+    const preferredBankId =
+      resolveDefaultBankId(bankAccounts, business?.default_bank_account_id) ||
+      bankAccounts[0]?.id ||
+      '';
     if (bankAccounts.length > 0) {
       if (newType === 'CASH_TO_BANK') {
         setFromBankId('');
         if (!toBankId || toBankId === fromBankId) {
-          setToBankId(bankAccounts[0].id);
+          setToBankId(preferredBankId);
         }
       } else if (newType === 'BANK_TO_CASH') {
         setToBankId('');
         if (!fromBankId) {
-          setFromBankId(bankAccounts[0].id);
+          setFromBankId(preferredBankId);
         }
       } else if (newType === 'BANK_TO_BANK') {
-        const src = fromBankId || bankAccounts[0].id;
+        const src = fromBankId || preferredBankId;
         setFromBankId(src);
         const dest = bankAccounts.find((b) => b.id !== src)?.id || '';
         setToBankId(dest);

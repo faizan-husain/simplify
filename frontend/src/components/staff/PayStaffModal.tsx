@@ -10,6 +10,8 @@ import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
 import { AmountInput } from '../ui/AmountInput';
 import { useToast } from '../ui/Toast';
+import { useOptionalAuth } from '../../context/AuthContext';
+import { resolveDefaultBankId } from '../../lib/bankDefaults';
 
 export interface PayStaffModalProps {
   open: boolean;
@@ -24,6 +26,7 @@ export const PayStaffModal: React.FC<PayStaffModalProps> = ({
   staffMember,
   onSuccess,
 }) => {
+  const { business } = useOptionalAuth();
   const { showToast } = useToast();
 
   const [staffList, setStaffList] = useState<any[]>([]);
@@ -70,18 +73,17 @@ export const PayStaffModal: React.FC<PayStaffModalProps> = ({
       // Load bank accounts
       supabase
         .from('bank_accounts')
-        .select('id, bank_name, account_name, account_number')
+        .select('id, bank_name, account_name, account_number, active')
+        .eq('active', true)
         .is('deleted_at', null)
         .order('bank_name')
         .then(({ data }) => {
           const list = data || [];
           setBankAccounts(list);
-          if (list.length > 0 && !selectedBankId) {
-            setSelectedBankId(list[0].id);
-          }
+          setSelectedBankId(resolveDefaultBankId(list, business?.default_bank_account_id));
         });
     }
-  }, [open, staffMember]);
+  }, [open, staffMember, business?.default_bank_account_id]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
