@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { supabase } from '../lib/supabase';
 import { getPageCache, pageCacheKey, setPageCache } from '../lib/pageCache';
@@ -24,10 +24,13 @@ import {
   TrendingUp,
   MessageCircle,
   Check,
+  Pencil,
 } from 'lucide-react';
 
 export const JobsPage: React.FC = () => {
+  const navigate = useNavigate();
   const { business, role, refreshProfile } = useAuth();
+  const isStaff = role === 'STAFF';
   const { showToast } = useToast();
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -731,6 +734,20 @@ export const JobsPage: React.FC = () => {
                       <span className="text-slate-600">{job.job_type_name}</span>
                       <span className="text-slate-300">·</span>
                       <span className="text-slate-500 font-mono">{job.invoice_number}</span>
+                      {!isStaff && job.invoice_id && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            navigate(`/bills/${job.invoice_id}/edit`);
+                          }}
+                          title={`Edit Bill ${job.invoice_number || ''}`.trim()}
+                          aria-label={`Edit Bill ${job.invoice_number || ''}`.trim()}
+                          className="w-6 h-6 rounded-md bg-slate-100/90 hover:bg-[#EAF2F1] text-slate-600 hover:text-[#0F766E] inline-flex items-center justify-center transition-all cursor-pointer shadow-2xs hover:scale-105"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                      )}
                     </div>
 
                     {/* Row 3: Particular [applicant_name || party_name] */}

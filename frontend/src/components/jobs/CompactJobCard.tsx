@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Check,
+  Pencil,
 } from 'lucide-react';
 import { formatINR } from '../../lib/money';
 import { getWhatsAppUrl } from '../../lib/auth';
@@ -15,6 +16,7 @@ export interface CompactJobCardProps {
   rankIndex?: number;
   onClick: () => void;
   onTickSteps?: () => void;
+  onEditBill?: () => void;
   className?: string;
   isWide?: boolean;
 }
@@ -40,6 +42,7 @@ export const CompactJobCard: React.FC<CompactJobCardProps> = ({
   rankIndex,
   onClick,
   onTickSteps,
+  onEditBill,
   className,
   isWide = false,
 }) => {
@@ -241,6 +244,20 @@ export const CompactJobCard: React.FC<CompactJobCardProps> = ({
                   #{job.invoice_number}
                 </span>
               </>
+            )}
+            {onEditBill && job.invoice_id && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEditBill();
+                }}
+                title={`Edit Bill ${job.invoice_number || ''}`.trim()}
+                aria-label={`Edit Bill ${job.invoice_number || ''}`.trim()}
+                className="w-5 h-5 rounded-md bg-slate-100/90 hover:bg-[#EAF2F1] text-slate-600 hover:text-[#0F766E] inline-flex items-center justify-center transition-all cursor-pointer shadow-2xs hover:scale-105"
+              >
+                <Pencil className="w-2.5 h-2.5" />
+              </button>
             )}
           </div>
 

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { formatINR } from '../../lib/money';
 import { formatDate } from '../../lib/dates';
@@ -40,6 +41,7 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
   jobId,
   onJobUpdated,
 }) => {
+  const navigate = useNavigate();
   const { business, role } = useAuth();
   const { showToast } = useToast();
 
@@ -315,6 +317,20 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
                   <span className="bg-[#EAF2F1] text-[#0F766E] border-0 shadow-[0_1px_2px_rgba(0,0,0,0.02)] px-2.5 py-0.5 rounded-md text-xs font-semibold font-mono">
                     #{jobData.invoice_number}
                   </span>
+                  {isOwner && jobData.invoice_id && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenChange(false);
+                        navigate(`/bills/${jobData.invoice_id}/edit`);
+                      }}
+                      title={`Edit Bill #${jobData.invoice_number || ''}`.trim()}
+                      aria-label={`Edit Bill ${jobData.invoice_number || ''}`.trim()}
+                      className="w-6 h-6 rounded-md bg-slate-100/90 hover:bg-[#EAF2F1] text-slate-600 hover:text-[#0F766E] inline-flex items-center justify-center transition-all cursor-pointer shadow-2xs hover:scale-105"
+                    >
+                      <Pencil className="w-3 h-3" />
+                    </button>
+                  )}
                   <span className="bg-slate-100 text-slate-800 border-0 shadow-[0_1px_2px_rgba(0,0,0,0.02)] px-2 py-0.5 rounded-md text-xs font-bold tabular-nums">
                     {formatINR(jobData.amount)}
                   </span>
