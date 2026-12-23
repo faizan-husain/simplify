@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase';
 import { getPageCache, pageCacheKey, setPageCache } from '../lib/pageCache';
 import { formatINR } from '../lib/money';
 import { formatDate, getFYLabel } from '../lib/dates';
+import { getCurrentFYRange } from '../lib/dateFilter';
 import { getErrorMessage } from '../i18n';
 import { useAuth } from '../context/AuthContext';
 import { useOnSync } from '../hooks/useRealtimeSync';
@@ -91,6 +92,12 @@ export const DashboardPage: React.FC = () => {
 
   type TimePeriod = 'TODAY' | 'THIS_MONTH' | 'THIS_YEAR';
   const [period, setPeriod] = useState<TimePeriod>('THIS_MONTH');
+  const periodQuery = (() => {
+    if (period === 'TODAY') return 'date=TODAY';
+    if (period === 'THIS_MONTH') return 'date=THIS_MONTH';
+    const { from, to } = getCurrentFYRange();
+    return `date=RANGE&from=${from}&to=${to}`;
+  })();
 
   const initialDashKey = pageCacheKey(
     business?.id,
@@ -1418,7 +1425,7 @@ export const DashboardPage: React.FC = () => {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-2.5">
           <button
             type="button"
-            onClick={() => navigate('/money?tab=receipts')}
+            onClick={() => navigate(`/money?tab=receipts&${periodQuery}`)}
             className="flex items-center justify-center gap-2 px-3 sm:px-4 py-2.5 rounded-xl sm:rounded-2xl bg-white border-0 text-[12.5px] sm:text-[13px] font-semibold text-[#111827] shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)] hover:bg-[#F8FAFC] hover:shadow-[0_4px_12px_rgba(0,0,0,0.06)] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
           >
             <ArrowDownLeft className="w-4 h-4 text-[#0F766E] shrink-0" />
@@ -1427,7 +1434,7 @@ export const DashboardPage: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => navigate('/money?tab=payments')}
+            onClick={() => navigate(`/money?tab=payments&${periodQuery}`)}
             className="flex items-center justify-center gap-2 px-3 sm:px-4 py-2.5 rounded-xl sm:rounded-2xl bg-white border-0 text-[12.5px] sm:text-[13px] font-semibold text-[#111827] shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)] hover:bg-[#F8FAFC] hover:shadow-[0_4px_12px_rgba(0,0,0,0.06)] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
           >
             <ArrowUpRight className="w-4 h-4 text-[#4B5563] shrink-0" />
@@ -1436,7 +1443,7 @@ export const DashboardPage: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => navigate('/money?tab=expenses')}
+            onClick={() => navigate(`/money?tab=expenses&${periodQuery}`)}
             className="flex items-center justify-center gap-2 px-3 sm:px-4 py-2.5 rounded-xl sm:rounded-2xl bg-white border-0 text-[12.5px] sm:text-[13px] font-semibold text-[#111827] shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)] hover:bg-[#F8FAFC] hover:shadow-[0_4px_12px_rgba(0,0,0,0.06)] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
           >
             <Calendar className="w-4 h-4 text-[#D97706] shrink-0" />
@@ -1474,7 +1481,7 @@ export const DashboardPage: React.FC = () => {
         <StatCard
           label="Income"
           value={formatINR(income)}
-          onClick={() => navigate('/money?tab=receipts')}
+          onClick={() => navigate(`/money?tab=receipts&${periodQuery}`)}
           delta={incomeDelta}
           icon={
             <div className="w-7 h-7 rounded-full bg-white text-[#0F766E] shadow-2xs flex items-center justify-center shrink-0">
@@ -1488,7 +1495,7 @@ export const DashboardPage: React.FC = () => {
         <StatCard
           label="Outgoing"
           value={formatINR(outgoing)}
-          onClick={() => navigate('/money?tab=expenses')}
+          onClick={() => navigate(`/money?tab=payments&${periodQuery}`)}
           delta={outgoingDelta}
           icon={
             <div className="w-7 h-7 rounded-full bg-white text-[#4B5563] shadow-2xs flex items-center justify-center shrink-0">
@@ -1727,7 +1734,7 @@ export const DashboardPage: React.FC = () => {
 
           {/* Integrated Bottom: Receipts by mode */}
           <div
-            onClick={() => navigate('/money?tab=receipts')}
+            onClick={() => navigate(`/money?tab=receipts&${periodQuery}`)}
             className="border-t border-[#F3F4F6] pt-3.5 mt-3 cursor-pointer group"
             title="View receipts in Money"
           >

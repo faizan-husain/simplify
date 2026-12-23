@@ -34,6 +34,21 @@ import { RecordRepaymentModal } from '../components/loans/RecordRepaymentModal';
 import { BankLedgerTab } from '../components/banks/BankLedgerTab';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { TabBar, FilterChips, SearchField, DuesCard, BillRow, MoneyRow, Stat, StatGrid } from '../components/mobile';
+import { DateFilterBar } from '../components/ui/DateFilterBar';
+import {
+  DEFAULT_DATE_FILTER,
+  DateFilterState,
+  applyDateFilterToParams,
+  matchesDateFilter,
+  parseDateFilterFromParams,
+} from '../lib/dateFilter';
+import {
+  computeExpensesSummaryAndList,
+  computeLoansSummaryAndList,
+  computePaymentsSummaryAndLists,
+  computeReceiptsSummaryAndList,
+  filterDuesByDate,
+} from '../lib/moneyFilters';
 import {
   Plus,
   Search,
@@ -144,11 +159,16 @@ export const MoneyPage: React.FC = () => {
     return 'dues';
   });
 
+  const [dateFilter, setDateFilter] = useState<DateFilterState>(() =>
+    parseDateFilterFromParams(searchParams)
+  );
+
   useEffect(() => {
     const tabParam = searchParams.get('tab');
     if (tabParam && (tabParam === 'receipts' || tabParam === 'payments' || tabParam === 'expenses' || tabParam === 'loans' || tabParam === 'bank' || tabParam === 'dues')) {
       setActiveTab(tabParam as MoneyTab);
     }
+    setDateFilter(parseDateFilterFromParams(searchParams));
     const actionParam = searchParams.get('action');
     if (actionParam === 'new') {
       if (tabParam === 'receipts') setIsReceivePaymentOpen(true);
@@ -161,6 +181,12 @@ export const MoneyPage: React.FC = () => {
     setActiveTab(newTab);
     const newParams = new URLSearchParams(searchParams);
     newParams.set('tab', newTab);
+    setSearchParams(newParams, { replace: true });
+  };
+
+  const handleDateFilterChange = (next: DateFilterState) => {
+    setDateFilter(next);
+    const newParams = applyDateFilterToParams(new URLSearchParams(searchParams), next);
     setSearchParams(newParams, { replace: true });
   };
 
@@ -283,38 +309,35 @@ export const MoneyPage: React.FC = () => {
   // Mode filter for Receipts, Payments, Expenses (All vs Bank/UPI vs Cash)
   const [modeFilter, setModeFilter] = useState<'ALL' | 'BANK_UPI' | 'CASH'>('ALL');
 
-  // Computed Bank vs Cash statistics
-  const receiptStats = React.useMemo(() => {
-    let total = 0;
-    let bankUpi = 0;
-    let cash = 0;
-    for (const r of receipts) {
-      const amt = parseFloat(String(r.amount || '0'));
-      total += amt;
-      if (['BANK', 'UPI', 'CARD', 'CHEQUE'].includes(r.mode)) {
-        bankUpi += amt;
-      } else {
-        cash += amt;
-      }
-    }
-    return { total, bankUpi, cash };
-  }, [receipts]);
+  // Computed Dues, Bank vs Cash statistics, Expenses & Loans (scoped accurately by DateFilterBar)
+  const filteredDuesResult = React.useMemo(
+    () => filterDuesByDate(customerDues, duesSummary, dateFilter),
+    [customerDues, duesSummary, dateFilter]
+  );
+  const effectiveDuesSummary = filteredDuesResult.summary;
+  const filteredCustomerDues = filteredDuesResult.customers;
 
-  const expenseStats = React.useMemo(() => {
-    let total = 0;
-    let bankUpi = 0;
-    let cash = 0;
-    for (const e of expenses) {
-      const amt = parseFloat(String(e.amount || '0'));
-      total += amt;
-      if (['BANK', 'UPI', 'CARD', 'CHEQUE'].includes(e.mode)) {
-        bankUpi += amt;
-      } else {
-        cash += amt;
-      }
-    }
-    return { total, bankUpi, cash };
-  }, [expenses]);
+  const dateFilteredReceipts = React.useMemo(
+    () => receipts.filter((r) => matchesDateFilter(r.receipt_date, dateFilter)),
+    [receipts, dateFilter]
+  );
+
+  const receiptStats = React.useMemo(
+    () => computeReceiptsSummaryAndList(receipts, dateFilter, 'ALL', '').stats,
+    [receipts, dateFilter]
+  );
+
+  const expensesComputed = React.useMemo(
+    () => computeExpensesSummaryAndList(expenses, dateFilter, modeFilter, expensesSearch),
+    [expenses, dateFilter, modeFilter, expensesSearch]
+  );
+  const expenseStats = expensesComputed.stats;
+  const filteredExpenses = expensesComputed.filtered;
+
+  const loansComputed = React.useMemo(
+    () => (loansData ? computeLoansSummaryAndList(loansData, dateFilter) : null),
+    [loansData, dateFilter]
+  );
 
   // Fetch dues
   const fetchDues = async (silent = false) => {
@@ -331,7 +354,7 @@ export const MoneyPage: React.FC = () => {
       const { data, error } = await supabase.rpc('dues_list', {
         p_filter: duesFilter,
         p_search: duesSearch.trim() || null,
-        p_limit: 100,
+        p_limit: 1000,
         p_offset: 0,
       });
 
@@ -368,14 +391,14 @@ export const MoneyPage: React.FC = () => {
       // 1. Try receipts_list RPC with full customer resolution & allocations
       const { data, error } = await supabase.rpc('receipts_list', {
         p_search: receiptsSearch.trim() || null,
-        p_mode: modeFilter,
-        p_limit: 100,
+        p_mode: 'ALL',
+        p_limit: 5000,
         p_offset: 0,
       });
 
       if (!error && Array.isArray(data)) {
         const next = data as Receipt[];
-        if (!receiptsSearch.trim() && modeFilter === 'ALL') {
+        if (!receiptsSearch.trim()) {
           setPageCache(cacheKey, next);
         }
         setReceipts(next);
@@ -387,7 +410,7 @@ export const MoneyPage: React.FC = () => {
           .is('deleted_at', null)
           .order('receipt_date', { ascending: false })
           .order('created_at', { ascending: false })
-          .limit(100);
+          .limit(5000);
 
         if (receiptsSearch.trim()) {
           query = query.or(
@@ -451,7 +474,7 @@ export const MoneyPage: React.FC = () => {
   };
 
   const filteredReceipts = React.useMemo(() => {
-    return receipts.filter((r) => {
+    return dateFilteredReceipts.filter((r) => {
       // Mode filter
       if (modeFilter === 'CASH' && r.mode !== 'CASH') return false;
       if (modeFilter === 'BANK_UPI' && !['BANK', 'UPI', 'CARD', 'CHEQUE'].includes(r.mode)) return false;
@@ -474,7 +497,7 @@ export const MoneyPage: React.FC = () => {
       }
       return true;
     });
-  }, [receipts, modeFilter, receiptsSearch]);
+  }, [dateFilteredReceipts, modeFilter, receiptsSearch]);
 
   // Fetch payments, vendor bills & vendor outstanding summary
   const fetchPayments = async (silent = false) => {
@@ -497,7 +520,7 @@ export const MoneyPage: React.FC = () => {
         .is('deleted_at', null)
         .order('payment_date', { ascending: false })
         .order('created_at', { ascending: false })
-        .limit(100);
+        .limit(5000);
 
       const [
         { data: payData, error: payErr },
@@ -511,7 +534,7 @@ export const MoneyPage: React.FC = () => {
           .is('deleted_at', null)
           .order('bill_date', { ascending: false })
           .order('created_at', { ascending: false })
-          .limit(100),
+          .limit(5000),
         supabase.rpc('vendor_outstanding_summary'),
       ]);
 
@@ -583,7 +606,7 @@ export const MoneyPage: React.FC = () => {
         .is('deleted_at', null)
         .order('expense_date', { ascending: false })
         .order('created_at', { ascending: false })
-        .limit(50);
+        .limit(5000);
 
       if (expensesSearch.trim()) {
         query = query.ilike('description', `%${expensesSearch.trim()}%`);
@@ -864,7 +887,7 @@ export const MoneyPage: React.FC = () => {
       <div className="md:hidden -mx-4 -mt-4 mb-4">
         <TabBar
           tabs={[
-            { value: 'dues', label: 'Dues', count: duesSummary.total_bills_due },
+            { value: 'dues', label: 'Dues', count: effectiveDuesSummary.total_bills_due },
             { value: 'receipts', label: 'Receipts (IN)' },
             { value: 'payments', label: 'Payments (OUT)' },
             { value: 'bank', label: 'Cash & Bank' },
@@ -881,7 +904,7 @@ export const MoneyPage: React.FC = () => {
       <div className="hidden md:block">
         <Tabs value={activeTab} onValueChange={(v) => handleTabChange(v as MoneyTab)}>
           <TabsList className="w-full">
-            <TabsTrigger value="dues" count={duesSummary.total_bills_due}>
+            <TabsTrigger value="dues" count={effectiveDuesSummary.total_bills_due}>
               Dues
             </TabsTrigger>
             <TabsTrigger value="receipts">
@@ -903,6 +926,9 @@ export const MoneyPage: React.FC = () => {
         </Tabs>
       </div>
 
+      {/* Unified Date Filter Bar across all Money tabs */}
+      <DateFilterBar value={dateFilter} onChange={handleDateFilterChange} />
+
       {/* TAB 1: DUES */}
       {activeTab === 'dues' && (
         <div className="space-y-4">
@@ -910,21 +936,21 @@ export const MoneyPage: React.FC = () => {
           <StatGrid>
             <Stat
               label="Total Outstanding"
-              value={formatINR(duesSummary.total_outstanding)}
-              variant={duesSummary.total_outstanding > 0 ? 'danger' : 'default'}
+              value={formatINR(effectiveDuesSummary.total_outstanding)}
+              variant={effectiveDuesSummary.total_outstanding > 0 ? 'danger' : 'default'}
             />
             <Stat
               label="Overdue Amount"
-              value={formatINR(duesSummary.total_overdue)}
-              variant={duesSummary.total_overdue > 0 ? 'danger' : 'default'}
+              value={formatINR(effectiveDuesSummary.total_overdue)}
+              variant={effectiveDuesSummary.total_overdue > 0 ? 'danger' : 'default'}
             />
             <Stat
               label="Unpaid Bills"
-              value={duesSummary.total_bills_due}
+              value={effectiveDuesSummary.total_bills_due}
             />
             <Stat
               label="Customers with Dues"
-              value={duesSummary.customer_count}
+              value={effectiveDuesSummary.customer_count}
             />
           </StatGrid>
 
@@ -947,7 +973,7 @@ export const MoneyPage: React.FC = () => {
               }}
               placeholder="Search customer or bill..."
               rightAction={
-                customerDues.length > 0 ? (
+                filteredCustomerDues.length > 0 ? (
                   <button
                     type="button"
                     onClick={() => setIsRemindAllOpen(true)}
@@ -989,7 +1015,7 @@ export const MoneyPage: React.FC = () => {
                 />
               </div>
 
-              {customerDues.length > 0 && (
+              {filteredCustomerDues.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setIsRemindAllOpen(true)}
@@ -1009,7 +1035,7 @@ export const MoneyPage: React.FC = () => {
                 <Skeleton key={i} className="h-20 w-full rounded-2xl" />
               ))}
             </div>
-          ) : customerDues.length === 0 ? (
+          ) : filteredCustomerDues.length === 0 ? (
             <div className="bg-white border-0 rounded-2xl p-8 text-center shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)]">
               <EmptyState message="No outstanding dues. All bills have been collected, or no customers match the current filter." />
             </div>
@@ -1017,7 +1043,7 @@ export const MoneyPage: React.FC = () => {
             <>
               {/* Mobile Card Anatomy (§5.2 DuesCard Reference Fix) */}
               <div className="md:hidden space-y-3">
-                {customerDues.map((c) => (
+                {filteredCustomerDues.map((c) => (
                   <DuesCard
                     key={c.customer_id}
                     customerName={c.customer_name}
@@ -1042,7 +1068,7 @@ export const MoneyPage: React.FC = () => {
 
               {/* Desktop Expandable Table Cards (unchanged desktop UI) */}
               <div className="hidden md:block space-y-3">
-                {customerDues.map((c) => {
+                {filteredCustomerDues.map((c) => {
                   const isExpanded = Boolean(expandedCustomers[c.customer_id]);
                   return (
                     <div
@@ -1234,7 +1260,7 @@ export const MoneyPage: React.FC = () => {
             <div className="md:hidden">
               <FilterChips
                 options={[
-                  { value: 'ALL', label: `All (${receipts.length})` },
+                  { value: 'ALL', label: `All (${dateFilteredReceipts.length})` },
                   { value: 'BANK_UPI', label: 'Bank & UPI' },
                   { value: 'CASH', label: 'Cash Only' },
                 ]}
@@ -1249,7 +1275,7 @@ export const MoneyPage: React.FC = () => {
                 value={modeFilter}
                 onChange={(v) => setModeFilter(v as any)}
                 options={[
-                  { value: 'ALL', label: `All Receipts (${receipts.length})` },
+                  { value: 'ALL', label: `All Receipts (${dateFilteredReceipts.length})` },
                   { value: 'BANK_UPI', label: 'Bank & UPI' },
                   { value: 'CASH', label: 'Cash Only' },
                 ]}
@@ -1502,9 +1528,15 @@ export const MoneyPage: React.FC = () => {
       {/* TAB 3: VENDOR BILLS, OUTSTANDING & PAYMENTS (OUT) */}
       {activeTab === 'payments' && (() => {
         const todayIso = new Date().toISOString().split('T')[0];
-        const totalPayable = vendorOutstandingList.reduce((s, v) => s + Number(v.outstanding_balance || 0), 0);
-        const totalPaidOut = vendorOutstandingList.reduce((s, v) => s + Number(v.total_paid || 0), 0);
-        const totalAdvance = vendorOutstandingList.reduce((s, v) => s + Number(v.advance_balance || 0), 0);
+        const paymentsComputed = computePaymentsSummaryAndLists(
+          vendorBills,
+          payments,
+          vendorOutstandingList,
+          dateFilter
+        );
+        const { totalPayable, totalPaidOut, totalAdvance } = paymentsComputed.stats;
+        const dateFilteredBills = paymentsComputed.dateFilteredBills;
+        const dateFilteredPayments = paymentsComputed.dateFilteredPayments;
         const getDerivedBillStatus = (b: any) => {
           if (b.status === 'CANCELLED') return 'CANCELLED';
           if (Number(b.paid_amount) >= Number(b.amount)) return 'PAID';
@@ -1512,7 +1544,7 @@ export const MoneyPage: React.FC = () => {
           if (Number(b.paid_amount) > 0) return 'PARTIAL';
           return 'UNPAID';
         };
-        const filteredBills = vendorBills.filter((b) => {
+        const filteredBills = dateFilteredBills.filter((b) => {
           const st = getDerivedBillStatus(b);
           if (billStatusFilter === 'UNPAID' && st !== 'UNPAID') return false;
           if (billStatusFilter === 'PARTIAL' && st !== 'PARTIAL') return false;
@@ -1530,7 +1562,7 @@ export const MoneyPage: React.FC = () => {
           }
           return true;
         });
-        const vendorsWithPayableOrAdvance = vendorOutstandingList.filter(
+        const vendorsWithPayableOrAdvance = paymentsComputed.vendorOutstanding.filter(
           (v) => Number(v.outstanding_balance || 0) > 0 || Number(v.advance_balance || 0) > 0
         );
         const filteredVendorsOut = vendorsWithPayableOrAdvance.filter((v) => {
@@ -1541,6 +1573,22 @@ export const MoneyPage: React.FC = () => {
             v.mobile?.includes(q) ||
             v.city?.toLowerCase().includes(q)
           );
+        });
+        const filteredPaymentHistory = dateFilteredPayments.filter((p) => {
+          if (modeFilter === 'CASH' && p.mode !== 'CASH') return false;
+          if (modeFilter === 'BANK_UPI' && !['BANK', 'UPI', 'CARD', 'CHEQUE'].includes(p.mode)) return false;
+          if (paymentsSearch.trim()) {
+            const q = paymentsSearch.toLowerCase();
+            return (
+              p.description?.toLowerCase().includes(q) ||
+              p.vendors?.name?.toLowerCase().includes(q) ||
+              p.number?.toLowerCase().includes(q) ||
+              p.reference?.toLowerCase().includes(q) ||
+              (p.bank_accounts?.bank_name || p.bank_name || '').toLowerCase().includes(q) ||
+              p.notes?.toLowerCase().includes(q)
+            );
+          }
+          return true;
         });
 
         return (
@@ -1643,9 +1691,9 @@ export const MoneyPage: React.FC = () => {
                   />
                 </div>
                 <p className="text-xs text-text-muted">
-                  {filteredBills.length !== vendorBills.length
-                    ? `Showing ${filteredBills.length} of ${vendorBills.length} bills`
-                    : `${vendorBills.length} total ${vendorBills.length === 1 ? 'bill' : 'bills'}`}
+                  {filteredBills.length !== dateFilteredBills.length
+                    ? `Showing ${filteredBills.length} of ${dateFilteredBills.length} bills`
+                    : `${dateFilteredBills.length} total ${dateFilteredBills.length === 1 ? 'bill' : 'bills'}`}
                 </p>
               </div>
             )}
@@ -1681,7 +1729,7 @@ export const MoneyPage: React.FC = () => {
                   />
                 </div>
                 <p className="text-xs text-text-muted">
-                  {payments.length} total {payments.length === 1 ? 'payment' : 'payments'}
+                  {dateFilteredPayments.length} total {dateFilteredPayments.length === 1 ? 'payment' : 'payments'}
                 </p>
               </div>
             )}
@@ -1954,30 +2002,20 @@ export const MoneyPage: React.FC = () => {
                 })}
               </div>
             )
-          ) : payments.length === 0 ? (
+          ) : filteredPaymentHistory.length === 0 ? (
             <div className="bg-white border-0 rounded-2xl p-8 text-center shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)]">
-              <EmptyState message="No vendor payments recorded yet." />
+              <EmptyState
+                message={
+                  payments.length === 0
+                    ? 'No vendor payments recorded yet.'
+                    : 'No vendor payments match the selected date or filters.'
+                }
+              />
             </div>
           ) : (
             <>
               <div className="md:hidden space-y-3">
-                {payments
-                  .filter((p) => {
-                    if (modeFilter === 'CASH' && p.mode !== 'CASH') return false;
-                    if (modeFilter === 'BANK_UPI' && !['BANK', 'UPI', 'CARD', 'CHEQUE'].includes(p.mode)) return false;
-                    if (paymentsSearch.trim()) {
-                      const q = paymentsSearch.toLowerCase();
-                      return (
-                        p.description?.toLowerCase().includes(q) ||
-                        p.vendors?.name?.toLowerCase().includes(q) ||
-                        p.number?.toLowerCase().includes(q) ||
-                        p.reference?.toLowerCase().includes(q) ||
-                        (p.bank_accounts?.bank_name || p.bank_name || '').toLowerCase().includes(q) ||
-                        p.notes?.toLowerCase().includes(q)
-                      );
-                    }
-                    return true;
-                  })
+                {filteredPaymentHistory
                   .map((p) => {
                     const bankSuffix =
                       p.mode !== 'CASH' && (p.bank_accounts?.bank_name || p.bank_name)
@@ -2007,23 +2045,7 @@ export const MoneyPage: React.FC = () => {
               </div>
 
               <div className="hidden md:block space-y-3">
-                {payments
-                  .filter((p) => {
-                    if (modeFilter === 'CASH' && p.mode !== 'CASH') return false;
-                    if (modeFilter === 'BANK_UPI' && !['BANK', 'UPI', 'CARD', 'CHEQUE'].includes(p.mode)) return false;
-                    if (paymentsSearch.trim()) {
-                      const q = paymentsSearch.toLowerCase();
-                      return (
-                        p.description?.toLowerCase().includes(q) ||
-                        p.vendors?.name?.toLowerCase().includes(q) ||
-                        p.number?.toLowerCase().includes(q) ||
-                        p.reference?.toLowerCase().includes(q) ||
-                        (p.bank_accounts?.bank_name || p.bank_name || '').toLowerCase().includes(q) ||
-                        p.notes?.toLowerCase().includes(q)
-                      );
-                    }
-                    return true;
-                  })
+                {filteredPaymentHistory
                   .map((p) => {
                     const resolvedBankName = p.bank_accounts?.bank_name || p.bank_name;
                     return (
@@ -2114,6 +2136,8 @@ export const MoneyPage: React.FC = () => {
       {/* TAB: BANK IN/OUT LEDGER */}
       {activeTab === 'bank' && (
         <BankLedgerTab
+          dateFilter={dateFilter}
+          onResetDateFilter={() => handleDateFilterChange(DEFAULT_DATE_FILTER)}
           onRecordIncome={() => {
             setReceivePrefillCustomer(undefined);
             setIsReceivePaymentOpen(true);
@@ -2229,21 +2253,21 @@ export const MoneyPage: React.FC = () => {
                 <Skeleton key={i} className="h-16 w-full rounded-2xl" />
               ))}
             </div>
-          ) : expenses.length === 0 ? (
+          ) : filteredExpenses.length === 0 ? (
             <div className="bg-white border-0 rounded-2xl p-8 text-center shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)]">
-              <EmptyState message="No business overhead expenses recorded yet." />
+              <EmptyState
+                message={
+                  expenses.length === 0
+                    ? 'No business overhead expenses recorded yet.'
+                    : 'No expenses match the selected date or filters.'
+                }
+              />
             </div>
           ) : (
             <>
               {/* Mobile Native MoneyRow Cards (md:hidden) */}
               <div className="md:hidden space-y-3">
-                {expenses
-                  .filter((e) => {
-                    if (modeFilter === 'ALL') return true;
-                    if (modeFilter === 'CASH') return e.mode === 'CASH';
-                    if (modeFilter === 'BANK_UPI') return ['BANK', 'UPI', 'CARD', 'CHEQUE'].includes(e.mode);
-                    return true;
-                  })
+                {filteredExpenses
                   .map((e) => {
                     const isSystemGen = Boolean(e.loan_repayment_id || e.staff_id);
                     const modeLabel = e.mode === 'BANK' ? 'Bank' : e.mode === 'UPI' ? 'UPI' : e.mode === 'CASH' ? 'Cash' : e.mode;
@@ -2268,13 +2292,7 @@ export const MoneyPage: React.FC = () => {
 
               {/* Desktop Expenses List (hidden md:block) */}
               <div className="hidden md:block space-y-3">
-                {expenses
-                  .filter((e) => {
-                    if (modeFilter === 'ALL') return true;
-                    if (modeFilter === 'CASH') return e.mode === 'CASH';
-                    if (modeFilter === 'BANK_UPI') return ['BANK', 'UPI', 'CARD', 'CHEQUE'].includes(e.mode);
-                    return true;
-                  })
+                {filteredExpenses
                   .map((e) => {
                     const isSystemGen = Boolean(e.loan_repayment_id || e.staff_id);
                     return (
@@ -2356,45 +2374,45 @@ export const MoneyPage: React.FC = () => {
       {activeTab === 'loans' && (
         <div className="space-y-4">
           {/* Mobile StatGrid (lg:hidden) */}
-          {loansData && (
+          {loansComputed && (
             <div className="lg:hidden">
               <StatGrid>
-                <Stat label="Total Taken" value={formatINR(loansData.summary.total_taken)} />
-                <Stat label="Principal Repaid" value={formatINR(loansData.summary.total_principal_repaid)} />
-                <Stat label="Loan Outstanding" value={formatINR(loansData.summary.total_outstanding)} />
-                <Stat label="Interest Paid" value={formatINR(loansData.summary.total_interest_paid)} />
+                <Stat label="Total Taken" value={formatINR(loansComputed.summary.total_taken)} />
+                <Stat label="Principal Repaid" value={formatINR(loansComputed.summary.total_principal_repaid)} />
+                <Stat label="Loan Outstanding" value={formatINR(loansComputed.summary.total_outstanding)} />
+                <Stat label="Interest Paid" value={formatINR(loansComputed.summary.total_interest_paid)} />
               </StatGrid>
             </div>
           )}
 
           {/* Desktop 4 Prominent Loan Stat Cards (hidden lg:grid) */}
-          {loansData && (
+          {loansComputed && (
             <div className="hidden lg:grid grid-cols-2 lg:grid-cols-4 gap-4">
               <Card className="p-5 flex flex-col justify-between min-h-[105px] border-0 rounded-2xl bg-white shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)]">
                 <span className="text-[13px] font-medium text-[#64748B]">Total Taken</span>
                 <div className="text-[26px] font-bold text-[#0F172A] tabular-nums mt-2 tracking-tight leading-tight">
-                  {formatINR(loansData.summary.total_taken)}
+                  {formatINR(loansComputed.summary.total_taken)}
                 </div>
               </Card>
 
               <Card className="p-5 flex flex-col justify-between min-h-[105px] border-0 rounded-2xl bg-white shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)]">
                 <span className="text-[13px] font-medium text-[#64748B]">Principal Repaid</span>
                 <div className="text-[26px] font-bold text-[#0F172A] tabular-nums mt-2 tracking-tight leading-tight">
-                  {formatINR(loansData.summary.total_principal_repaid)}
+                  {formatINR(loansComputed.summary.total_principal_repaid)}
                 </div>
               </Card>
 
               <Card className="p-5 flex flex-col justify-between min-h-[105px] border-0 rounded-2xl bg-white shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)]">
                 <span className="text-[13px] font-medium text-[#64748B]">Loan Outstanding</span>
-                <div className={`text-[26px] font-bold tabular-nums mt-2 tracking-tight leading-tight ${loansData.summary.total_outstanding > 0 ? 'text-[#DC2626]' : 'text-[#0F172A]'}`}>
-                  {formatINR(loansData.summary.total_outstanding)}
+                <div className={`text-[26px] font-bold tabular-nums mt-2 tracking-tight leading-tight ${loansComputed.summary.total_outstanding > 0 ? 'text-[#DC2626]' : 'text-[#0F172A]'}`}>
+                  {formatINR(loansComputed.summary.total_outstanding)}
                 </div>
               </Card>
 
               <Card className="p-5 flex flex-col justify-between min-h-[105px] border-0 rounded-2xl bg-white shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)]">
                 <span className="text-[13px] font-medium text-[#64748B]">Interest Paid</span>
                 <div className="text-[26px] font-bold text-[#0F172A] tabular-nums mt-2 tracking-tight leading-tight">
-                  {formatINR(loansData.summary.total_interest_paid)}
+                  {formatINR(loansComputed.summary.total_interest_paid)}
                 </div>
               </Card>
             </div>
@@ -2406,13 +2424,19 @@ export const MoneyPage: React.FC = () => {
                 <Skeleton key={i} className="h-24 w-full rounded-2xl" />
               ))}
             </div>
-          ) : !loansData || loansData.loans.length === 0 ? (
+          ) : !loansComputed || loansComputed.loans.length === 0 ? (
             <div className="bg-white border-0 rounded-2xl p-8 text-center shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)]">
-              <EmptyState message="No outside loans or udhar recorded in the Capital Ledger." />
+              <EmptyState
+                message={
+                  !loansData || loansData.loans.length === 0
+                    ? 'No outside loans or udhar recorded in the Capital Ledger.'
+                    : 'No loans or repayments match the selected date filter.'
+                }
+              />
             </div>
           ) : (
             <div className="space-y-3">
-              {loansData.loans.map((l) => {
+              {loansComputed.loans.map((l) => {
                 const isExpanded = Boolean(expandedLoans[l.loan_id]);
                 return (
                   <div
@@ -2702,7 +2726,7 @@ export const MoneyPage: React.FC = () => {
       <RemindAllDrawer
         open={isRemindAllOpen}
         onOpenChange={setIsRemindAllOpen}
-        customers={customerDues}
+        customers={filteredCustomerDues}
       />
 
       {/* Customer Ledger Modal */}

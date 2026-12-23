@@ -36,14 +36,20 @@ import {
   Compass,
 } from 'lucide-react';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { DateFilterState, resolveDateFilterBounds } from '../../lib/dateFilter';
 import { format, parseISO, isValid } from 'date-fns';
 
 export interface BankLedgerTabProps {
   onRecordIncome?: () => void;
   onRecordPayment?: () => void;
+  dateFilter?: DateFilterState;
+  onResetDateFilter?: () => void;
 }
 
-export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
+export const BankLedgerTab: React.FC<BankLedgerTabProps> = ({
+  dateFilter,
+  onResetDateFilter,
+}) => {
   const { business, refreshProfile } = useAuth();
   const { showToast } = useToast();
   const printRef = useRef<HTMLDivElement>(null);
@@ -156,15 +162,11 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
 
       const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
-      if (period === 'TODAY') {
-        fromDate = todayStr;
-        toDate = todayStr;
-      } else if (period === 'MONTH') {
-        const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
-        const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-        fromDate = `${firstDay.getFullYear()}-${String(firstDay.getMonth() + 1).padStart(2, '0')}-01`;
-        toDate = `${lastDay.getFullYear()}-${String(lastDay.getMonth() + 1).padStart(2, '0')}-${String(lastDay.getDate()).padStart(2, '0')}`;
-      } else if (period === 'YEAR') {
+      if (dateFilter && dateFilter.preset !== 'ALL') {
+        const bounds = resolveDateFilterBounds(dateFilter, now);
+        fromDate = bounds.from;
+        toDate = bounds.to;
+      } else if (dateFilter || period === 'YEAR') {
         const fyStartYear = parseInt(selectedFY.split('-')[0], 10);
         const year = Number.isNaN(fyStartYear)
           ? now.getMonth() >= 3
@@ -173,6 +175,14 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
           : fyStartYear;
         fromDate = `${year}-04-01`;
         toDate = `${year + 1}-03-31`;
+      } else if (period === 'TODAY') {
+        fromDate = todayStr;
+        toDate = todayStr;
+      } else if (period === 'MONTH') {
+        const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
+        const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+        fromDate = `${firstDay.getFullYear()}-${String(firstDay.getMonth() + 1).padStart(2, '0')}-01`;
+        toDate = `${lastDay.getFullYear()}-${String(lastDay.getMonth() + 1).padStart(2, '0')}-${String(lastDay.getDate()).padStart(2, '0')}`;
       }
 
       // 1. Fetch cash & bank overall summary
@@ -209,7 +219,15 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
 
   useEffect(() => {
     fetchData();
-  }, [selectedBankId, period, selectedFY]);
+  }, [
+    selectedBankId,
+    period,
+    selectedFY,
+    dateFilter?.preset,
+    dateFilter?.customDate,
+    dateFilter?.startDate,
+    dateFilter?.endDate,
+  ]);
 
   useOnSync(() => {
     fetchData(true);
@@ -268,7 +286,20 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
       import('../documents/pdf/templates/StatementPdf'),
       simplifyScriptLogo(),
     ]);
-    const periodLabel = `FY ${selectedFY} · ${period === 'TODAY' ? 'Today' : period === 'MONTH' ? 'This Month' : 'This FY'}`;
+    const getActivePeriodLabel = () => {
+      if (dateFilter && dateFilter.preset !== 'ALL') {
+        if (dateFilter.preset === 'TODAY') return 'Today';
+        if (dateFilter.preset === 'YESTERDAY') return 'Yesterday';
+        if (dateFilter.preset === 'THIS_MONTH') return 'This Month';
+        if (dateFilter.preset === 'CUSTOM') return dateFilter.customDate || 'Selected Date';
+        if (dateFilter.preset === 'RANGE') {
+          return `${dateFilter.startDate || 'Start'} to ${dateFilter.endDate || 'Today'}`;
+        }
+      }
+      if (dateFilter) return `FY ${selectedFY}`;
+      return `FY ${selectedFY} · ${period === 'TODAY' ? 'Today' : period === 'MONTH' ? 'This Month' : 'This FY'}`;
+    };
+    const periodLabel = getActivePeriodLabel();
     const props = buildBankStatementProps({
       business,
       activeSubView,
@@ -467,8 +498,9 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Period Pills in #EEF0F3 Track */}
-          <div className="inline-flex items-center p-1 bg-[#EEF0F3] rounded-xl text-xs font-medium">
+          {/* Period Pills in #EEF0F3 Track (hidden when MoneyPage DateFilterBar controls range) */}
+          {!dateFilter && (
+            <div className="inline-flex items-center p-1 bg-[#EEF0F3] rounded-xl text-xs font-medium">
             <button
               type="button"
               onClick={() => {
@@ -509,6 +541,7 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
               FY {selectedFY}
             </button>
           </div>
+          )}
 
           <select
             aria-label="Select Financial Year"
@@ -517,6 +550,7 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
               setSelectedFY(e.target.value);
               setPeriod('YEAR');
               setDisplayCount(15);
+              onResetDateFilter?.();
             }}
             className="h-9 px-2.5 rounded-xl border border-slate-200/90 bg-white text-xs font-semibold text-slate-700 shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20"
           >
@@ -1398,11 +1432,23 @@ export const BankLedgerTab: React.FC<BankLedgerTabProps> = () => {
               business={business}
               activeSubView={activeSubView}
               periodLabel={
-                period === 'TODAY'
-                  ? 'Today'
-                  : period === 'MONTH'
-                    ? 'This Month'
-                    : `Financial Year ${selectedFY}`
+                dateFilter && dateFilter.preset !== 'ALL'
+                  ? dateFilter.preset === 'TODAY'
+                    ? 'Today'
+                    : dateFilter.preset === 'YESTERDAY'
+                      ? 'Yesterday'
+                      : dateFilter.preset === 'THIS_MONTH'
+                        ? 'This Month'
+                        : dateFilter.preset === 'CUSTOM'
+                          ? dateFilter.customDate || 'Selected Date'
+                          : `${dateFilter.startDate || 'Start'} to ${dateFilter.endDate || 'Today'}`
+                  : dateFilter
+                    ? `Financial Year ${selectedFY}`
+                    : period === 'TODAY'
+                      ? 'Today'
+                      : period === 'MONTH'
+                        ? 'This Month'
+                        : `Financial Year ${selectedFY}`
               }
               isCashSelected={isCashSelected}
               selectedBank={selectedBank}

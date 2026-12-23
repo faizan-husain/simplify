@@ -16,7 +16,8 @@ import { BillDetailModal } from '../components/bills/BillDetailModal';
 import { EditedIndicatorButton, EditHistoryModal } from '../components/ui/EditLogsBadge';
 import { ReceivePaymentSheet } from '../components/receipts/ReceivePaymentSheet';
 import { ReceiptDetailModal } from '../components/receipts/ReceiptDetailModal';
-import { Plus, Search, Pencil, ArrowDownLeft, XCircle, FileText, Calendar, Phone, X, RotateCcw } from 'lucide-react';
+import { Plus, Search, Pencil, ArrowDownLeft, XCircle, FileText, Calendar, Phone, RotateCcw } from 'lucide-react';
+import { DateFilterBar } from '../components/ui/DateFilterBar';
 import { FilterChips, SearchField, BillRow } from '../components/mobile';
 import { Database } from '../types/supabase';
 import { normalizeCustomerMobile } from '../components/documents/documentSharing';
@@ -405,166 +406,15 @@ export const BillsPage: React.FC = () => {
         </div>
 
         {/* Date Filter Bar - Quick One-Tap Presets + Custom Date Pickers */}
-        <div className="flex flex-wrap items-center gap-1.5 text-xs bg-white p-2.5 rounded-xl border-0 shadow-[0_2px_8px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)]">
-          <span className="text-slate-500 font-semibold mr-1 flex items-center gap-1 shrink-0">
-            <Calendar className="w-3.5 h-3.5 text-slate-400" />
-            <span>Date:</span>
-          </span>
-
-          <button
-            type="button"
-            onClick={() => {
-              setDatePreset('ALL');
-              setCustomDate('');
-              setStartDate('');
-              setEndDate('');
-            }}
-            className={`px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer ${datePreset === 'ALL'
-              ? 'bg-slate-900 text-white shadow-2xs'
-              : 'bg-[#F6F7F9] border-0 text-slate-700 hover:text-slate-900 hover:bg-[#EEF2F6]'
-              }`}
-          >
-            All
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setDatePreset('TODAY');
-              setCustomDate('');
-              setStartDate('');
-              setEndDate('');
-            }}
-            className={`px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer ${datePreset === 'TODAY'
-              ? 'bg-slate-900 text-white shadow-2xs'
-              : 'bg-[#F6F7F9] border-0 text-slate-700 hover:text-slate-900 hover:bg-[#EEF2F6]'
-              }`}
-          >
-            Today
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setDatePreset('YESTERDAY');
-              setCustomDate('');
-              setStartDate('');
-              setEndDate('');
-            }}
-            className={`px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer ${datePreset === 'YESTERDAY'
-              ? 'bg-slate-900 text-white shadow-2xs'
-              : 'bg-[#F6F7F9] border-0 text-slate-700 hover:text-slate-900 hover:bg-[#EEF2F6]'
-              }`}
-          >
-            Yesterday
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setDatePreset('THIS_MONTH');
-              setCustomDate('');
-              setStartDate('');
-              setEndDate('');
-            }}
-            className={`px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer ${datePreset === 'THIS_MONTH'
-              ? 'bg-slate-900 text-white shadow-2xs'
-              : 'bg-[#F6F7F9] border-0 text-slate-700 hover:text-slate-900 hover:bg-[#EEF2F6]'
-              }`}
-          >
-            This Month
-          </button>
-
-          {/* Pick Specific Date */}
-          <div className="flex items-center gap-1 bg-[#F6F7F9] border-0 rounded-lg px-2.5 py-1 shadow-2xs">
-            <span className="text-[11px] text-slate-400 font-medium">Pick:</span>
-            <input
-              type="date"
-              value={customDate}
-              onChange={(e) => {
-                setCustomDate(e.target.value);
-                if (e.target.value) {
-                  setDatePreset('CUSTOM');
-                  setStartDate('');
-                  setEndDate('');
-                } else {
-                  setDatePreset('ALL');
-                }
-              }}
-              className={`text-xs bg-transparent cursor-pointer font-medium focus:outline-none ${datePreset === 'CUSTOM' && customDate
-                ? 'text-blue-700 font-bold'
-                : 'text-slate-700'
-                }`}
-            />
-            {datePreset === 'CUSTOM' && customDate && (
-              <button
-                type="button"
-                onClick={() => {
-                  setCustomDate('');
-                  setDatePreset('ALL');
-                }}
-                className="p-0.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer ml-0.5"
-                title="Clear date"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            )}
-          </div>
-
-          {/* Date Range Option */}
-          <button
-            type="button"
-            onClick={() => {
-              if (datePreset === 'RANGE') {
-                setDatePreset('ALL');
-                setStartDate('');
-                setEndDate('');
-              } else {
-                setDatePreset('RANGE');
-                setCustomDate('');
-              }
-            }}
-            className={`px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer ${datePreset === 'RANGE'
-              ? 'bg-slate-900 text-white shadow-2xs'
-              : 'bg-[#F6F7F9] border-0 text-slate-700 hover:text-slate-900 hover:bg-[#EEF2F6]'
-              }`}
-          >
-            Range...
-          </button>
-
-          {datePreset === 'RANGE' && (
-            <div className="flex items-center gap-1.5 bg-[#F6F7F9] border-0 rounded-lg px-2.5 py-1 shadow-2xs">
-              <span className="text-[11px] text-slate-400 font-medium">From:</span>
-              <input
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="text-xs text-slate-800 bg-transparent cursor-pointer focus:outline-none font-medium"
-              />
-              <span className="text-[11px] text-slate-400 font-medium">To:</span>
-              <input
-                type="date"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                className="text-xs text-slate-800 bg-transparent cursor-pointer focus:outline-none font-medium"
-              />
-              {(startDate || endDate) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStartDate('');
-                    setEndDate('');
-                    setDatePreset('ALL');
-                  }}
-                  className="p-0.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer ml-1"
-                  title="Clear range"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-          )}
-        </div>
+        <DateFilterBar
+          value={{ preset: datePreset, customDate, startDate, endDate }}
+          onChange={(next) => {
+            setDatePreset(next.preset);
+            setCustomDate(next.customDate);
+            setStartDate(next.startDate);
+            setEndDate(next.endDate);
+          }}
+        />
 
         {/* Mobile Filter Chips */}
         <div className="md:hidden">
