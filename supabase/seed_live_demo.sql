@@ -14,6 +14,23 @@
 -- Safe to run multiple times in Supabase Dashboard -> SQL Editor.
 -- ============================================================================
 
+-- Ensure pgcrypto wrappers & handle_new_user() search_path work on Supabase Cloud
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON p.pronamespace = n.oid WHERE n.nspname = 'extensions' AND p.proname = 'gen_salt')
+     AND NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON p.pronamespace = n.oid WHERE n.nspname = 'public' AND p.proname = 'gen_salt') THEN
+    EXECUTE $w$
+      CREATE OR REPLACE FUNCTION public.gen_salt(text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $fn$ SELECT extensions.gen_salt($1); $fn$;
+      CREATE OR REPLACE FUNCTION public.gen_salt(text, integer) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $fn$ SELECT extensions.gen_salt($1, $2); $fn$;
+      CREATE OR REPLACE FUNCTION public.crypt(text, text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $fn$ SELECT extensions.crypt($1, $2); $fn$;
+    $w$;
+  END IF;
+
+  IF to_regprocedure('public.handle_new_user()') IS NOT NULL THEN
+    ALTER FUNCTION public.handle_new_user() SET search_path = public, extensions, pg_temp;
+  END IF;
+END $$;
+
 DO $$
 DECLARE
   v_owner_auth_id uuid := '11111111-1111-1111-1111-111111111111';
@@ -65,14 +82,18 @@ DECLARE
   v_prev_month date := (date_trunc('month', (now() AT TIME ZONE 'Asia/Kolkata')::date) - interval '15 days')::date;
   v_fy text := public.fy_label((now() AT TIME ZONE 'Asia/Kolkata')::date);
 
-  v_owner_pw text := extensions.crypt('password123', extensions.gen_salt('bf'));
-  v_staff_pw text := extensions.crypt('password123', extensions.gen_salt('bf'));
+  v_owner_pw text;
+  v_staff_pw text;
 
   v_inv_id uuid;
   v_item_id uuid;
   v_rc_id uuid;
   v_job_id uuid;
 BEGIN
+  SET LOCAL search_path = public, auth, extensions, pg_temp;
+  v_owner_pw := crypt('password123', gen_salt('bf'));
+  v_staff_pw := crypt('password123', gen_salt('bf'));
+
   IF v_month_earlier = v_today OR v_month_earlier = v_yest THEN
     v_month_earlier := GREATEST(date_trunc('month', v_today)::date, v_today - 3);
   END IF;
@@ -113,10 +134,16 @@ BEGIN
   IF v_old_biz_ids IS NOT NULL AND array_length(v_old_biz_ids, 1) > 0 THEN
     FOREACH v_tbl IN ARRAY ARRAY[
       'public.audit_logs',
+      'public.record_edit_logs',
+      'public.opening_balance_audit_logs',
+      'public.opening_balance_entries',
+      'public.invoice_activities',
+      'public.idempotency_keys',
       'public.vendor_bill_events',
       'public.vendor_payment_allocations',
       'public.vendor_bill_items',
       'public.vendor_bills',
+      'public.vendor_doc_counters',
       'public.staff_payouts',
       'public.commission_entries',
       'public.job_step_events',
@@ -132,7 +159,6 @@ BEGIN
       'public.expenses',
       'public.expense_categories',
       'public.money_transfers',
-      'public.opening_balance_entries',
       'public.job_type_steps',
       'public.services',
       'public.customers',
@@ -199,7 +225,7 @@ BEGIN
 
   -- 3. Privacy PIN ('1234')
   INSERT INTO public.business_secrets (business_id, privacy_pin_hash)
-  VALUES (v_biz_id, extensions.crypt('1234', extensions.gen_salt('bf')));
+  VALUES (v_biz_id, crypt('1234', gen_salt('bf')));
 
   -- 4. Counters & WhatsApp Templates
   INSERT INTO public.invoice_counters (business_id, fy_label, last_number)
@@ -230,7 +256,13 @@ BEGIN
     EXECUTE 'UPDATE public.businesses SET default_bank_account_id = $1 WHERE id = $2' USING v_sbi_id, v_biz_id;
   END IF;
 
-  -- 7. GoTrue-Compliant Auth Users + Identities (required for Supabase Cloud login)
+  -- 7. Members FIRST (so handle_new_user trigger on auth.users sees existing members & skips dummy business creation)
+  INSERT INTO public.members (id, business_id, auth_user_id, name, mobile, role, can_login, active) VALUES
+    (v_owner_member_id, v_biz_id, v_owner_auth_id, 'Rajesh Sharma', '9876543210', 'OWNER', true, true),
+    (v_staff1_member_id, v_biz_id, v_staff_auth_id, 'Amit Kumar', '9876543211', 'STAFF', true, true),
+    (v_staff2_member_id, v_biz_id, NULL, 'Suresh Verma', '9876543212', 'STAFF', false, true);
+
+  -- 8. GoTrue-Compliant Auth Users + Identities (required for Supabase Cloud login)
   IF EXISTS (SELECT 1 FROM auth.users WHERE id = v_owner_auth_id) THEN
     UPDATE auth.users
     SET email = 'owner@simplify.com',
@@ -299,30 +331,22 @@ BEGIN
   WHERE b.id IN (SELECT business_id FROM auto_members)
     AND b.id <> v_biz_id;
 
-  -- Ensure auth.identities exist for GoTrue password login
-  IF NOT EXISTS (SELECT 1 FROM auth.identities WHERE user_id = v_owner_auth_id AND provider = 'email') THEN
-    INSERT INTO auth.identities (id, user_id, identity_data, provider, provider_id, last_sign_in_at, created_at, updated_at)
-    VALUES (
-      gen_random_uuid(), v_owner_auth_id,
-      jsonb_build_object('sub', v_owner_auth_id::text, 'email', 'owner@simplify.com', 'email_verified', true),
-      'email', v_owner_auth_id::text, now(), now(), now()
-    );
-  END IF;
+  -- Ensure auth.identities exist for GoTrue password login (Supabase Cloud)
+  IF to_regclass('auth.identities') IS NOT NULL THEN
+    EXECUTE $id_owner$
+      INSERT INTO auth.identities (id, user_id, identity_data, provider, provider_id, last_sign_in_at, created_at, updated_at)
+      SELECT gen_random_uuid(), $1, jsonb_build_object('sub', $1::text, 'email', 'owner@simplify.com', 'email_verified', true),
+             'email', $1::text, now(), now(), now()
+      WHERE NOT EXISTS (SELECT 1 FROM auth.identities WHERE user_id = $1 AND provider = 'email');
+    $id_owner$ USING v_owner_auth_id;
 
-  IF NOT EXISTS (SELECT 1 FROM auth.identities WHERE user_id = v_staff_auth_id AND provider = 'email') THEN
-    INSERT INTO auth.identities (id, user_id, identity_data, provider, provider_id, last_sign_in_at, created_at, updated_at)
-    VALUES (
-      gen_random_uuid(), v_staff_auth_id,
-      jsonb_build_object('sub', v_staff_auth_id::text, 'email', 'staff@simplify.com', 'email_verified', true),
-      'email', v_staff_auth_id::text, now(), now(), now()
-    );
+    EXECUTE $id_staff$
+      INSERT INTO auth.identities (id, user_id, identity_data, provider, provider_id, last_sign_in_at, created_at, updated_at)
+      SELECT gen_random_uuid(), $1, jsonb_build_object('sub', $1::text, 'email', 'staff@simplify.com', 'email_verified', true),
+             'email', $1::text, now(), now(), now()
+      WHERE NOT EXISTS (SELECT 1 FROM auth.identities WHERE user_id = $1 AND provider = 'email');
+    $id_staff$ USING v_staff_auth_id;
   END IF;
-
-  -- 8. Members
-  INSERT INTO public.members (id, business_id, auth_user_id, name, mobile, role, can_login, active) VALUES
-    (v_owner_member_id, v_biz_id, v_owner_auth_id, 'Rajesh Sharma', '9876543210', 'OWNER', true, true),
-    (v_staff1_member_id, v_biz_id, v_staff_auth_id, 'Amit Kumar', '9876543211', 'STAFF', true, true),
-    (v_staff2_member_id, v_biz_id, NULL, 'Suresh Verma', '9876543212', 'STAFF', false, true);
 
   -- 9. Services & Job Type Steps
   INSERT INTO public.services (id, business_id, name, default_rate, category, active, is_job_type, deadline_days, commission_percent) VALUES
