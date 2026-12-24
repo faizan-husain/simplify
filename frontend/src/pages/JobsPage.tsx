@@ -161,7 +161,7 @@ export const JobsPage: React.FC = () => {
 
   useOnSync(
     refreshJobsSilent,
-    ['jobs', 'job_steps', 'invoices', 'invoice_items', 'customers', 'services', 'job_type_steps', 'members', 'commission_entries']
+    ['jobs', 'job_steps', 'invoices', 'invoice_items', 'receipts', 'receipt_allocations', 'customers', 'services', 'job_type_steps', 'members', 'commission_entries']
   );
 
   useEffect(() => {
@@ -727,11 +727,15 @@ export const JobsPage: React.FC = () => {
                       )}
                     </div>
 
-                    {/* Row 2: #09 · Job Type · INV-1102 */}
+                    {/* Row 2: #09 · Job Type · Qty · INV-1102 */}
                     <div className="flex items-center gap-2 text-xs text-slate-500 font-medium flex-wrap">
                       <span className="font-semibold text-slate-700">{rankStr}</span>
                       <span className="text-slate-300">·</span>
                       <span className="text-slate-600">{job.job_type_name}</span>
+                      <span className="text-slate-300">·</span>
+                      <span className="text-slate-600 font-medium tabular-nums">
+                        Qty: {Number(Number(job.quantity ?? 1).toFixed(3))}
+                      </span>
                       <span className="text-slate-300">·</span>
                       <span className="text-slate-500 font-mono">{job.invoice_number}</span>
                       {!isStaff && job.invoice_id && (
@@ -828,38 +832,69 @@ export const JobsPage: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Total Amount + Tick steps Button */}
-                    <div className="shrink-0 flex items-center justify-between sm:flex-col sm:items-end sm:justify-center gap-2.5 min-w-[125px] pt-3 sm:pt-0">
-                      <div className="text-left sm:text-right">
-                        <div className="text-[11.5px] font-normal text-slate-400">Total</div>
-                        <div className="text-xl sm:text-[22px] font-bold text-slate-900 tabular-nums tracking-tight leading-tight">
-                          {formatINR(job.amount)}
-                        </div>
-                      </div>
+                    {/* Total Amount + Paid/Due + Tick steps Button */}
+                    {(() => {
+                      const billTotal = Number(job.invoice_total ?? job.amount ?? 0);
+                      const paidAmt = Number(job.invoice_paid_amount ?? job.paid_amount ?? 0);
+                      const dueAmt =
+                        job.invoice_due_amount !== undefined && job.invoice_due_amount !== null
+                          ? Number(job.invoice_due_amount)
+                          : Math.max(0, billTotal - paidAmt);
+                      return (
+                        <div className="shrink-0 flex items-center justify-between sm:flex-col sm:items-end sm:justify-center gap-2.5 min-w-[135px] pt-3 sm:pt-0">
+                          <div className="text-left sm:text-right">
+                            <div className="text-[11.5px] font-normal text-slate-400">Total</div>
+                            <div className="text-xl sm:text-[22px] font-bold text-slate-900 tabular-nums tracking-tight leading-tight">
+                              {formatINR(job.amount)}
+                            </div>
+                            <div className="mt-0.5 flex items-center sm:justify-end gap-1.5 text-[11px] tabular-nums whitespace-nowrap">
+                              <span
+                                className={
+                                  paidAmt > 0
+                                    ? 'text-emerald-700 font-medium'
+                                    : 'text-slate-500 font-medium'
+                                }
+                              >
+                                Paid {formatINR(paidAmt)}
+                              </span>
+                              <span className="text-slate-300">·</span>
+                              <span
+                                className={
+                                  dueAmt > 0
+                                    ? 'text-rose-600 font-semibold'
+                                    : 'text-slate-400 font-medium'
+                                }
+                              >
+                                Due {formatINR(dueAmt)}
+                              </span>
+                            </div>
+                          </div>
 
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (!hasMultiSteps && !isCompleted) {
-                            handleDirectComplete(job.id, e);
-                          } else {
-                            setSelectedJobId(job.id);
-                          }
-                        }}
-                        className={clsx(
-                          'inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer shadow-sm active:scale-[0.98] border-0',
-                          isCompleted
-                            ? 'bg-emerald-50 text-emerald-800 border-0 hover:bg-emerald-100 shadow-2xs'
-                            : 'bg-slate-900 hover:bg-black text-white hover:shadow border-0'
-                        )}
-                      >
-                        <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                        <span>
-                          {isCompleted ? 'Completed' : !hasMultiSteps ? 'Mark Done' : 'Tick steps'}
-                        </span>
-                      </button>
-                    </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (!hasMultiSteps && !isCompleted) {
+                                handleDirectComplete(job.id, e);
+                              } else {
+                                setSelectedJobId(job.id);
+                              }
+                            }}
+                            className={clsx(
+                              'inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer shadow-sm active:scale-[0.98] border-0',
+                              isCompleted
+                                ? 'bg-emerald-50 text-emerald-800 border-0 hover:bg-emerald-100 shadow-2xs'
+                                : 'bg-slate-900 hover:bg-black text-white hover:shadow border-0'
+                            )}
+                          >
+                            <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                            <span>
+                              {isCompleted ? 'Completed' : !hasMultiSteps ? 'Mark Done' : 'Tick steps'}
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>

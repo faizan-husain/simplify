@@ -15,6 +15,8 @@ import { QRCodeSVG } from 'qrcode.react';
 import { BillDetailModal } from '../components/bills/BillDetailModal';
 import { AddNewCustomerModal } from '../components/bills/AddNewCustomerModal';
 import { ServiceSearchInput } from '../components/bills/ServiceSearchInput';
+import { CustomerSearchInput } from '../components/bills/CustomerSearchInput';
+import { rankCustomersForQuery } from '../lib/customerSearch';
 import { ReceivePaymentSheet } from '../components/receipts/ReceivePaymentSheet';
 import { ReceiptDetailModal } from '../components/receipts/ReceiptDetailModal';
 import { useKeyboardShortcuts } from '../context/KeyboardShortcutContext';
@@ -31,8 +33,6 @@ import {
   Briefcase,
   Copy,
   RotateCcw,
-  User,
-  UserCheck,
   X,
   Plus,
 } from 'lucide-react';
@@ -305,6 +305,7 @@ export const NewBillPage: React.FC = () => {
       .select('*')
       .is('deleted_at', null)
       .order('name')
+      .limit(5000)
       .then(({ data }) => {
         if (data) setCustomers(data as Customer[]);
       });
@@ -569,15 +570,11 @@ export const NewBillPage: React.FC = () => {
   const selectedCustomerObj = customers.find((c) => c.id === selectedCustomerId);
   const regularCustomers = customers.filter((c) => c.type === 'REGULAR');
 
-  // Filtered customer list for instant type-ahead search
+  // Filtered customer list for instant type-ahead search (supports middle-of-name & mobile substring across Regular & Walk-in)
   const filteredCustomerList = useMemo(() => {
-    const q = customerSearchQuery.trim().toLowerCase();
+    const q = customerSearchQuery.trim();
     if (!q) return regularCustomers;
-    return customers.filter(
-      (c) =>
-        c.name.toLowerCase().includes(q) ||
-        (c.mobile && c.mobile.includes(q))
-    );
+    return rankCustomersForQuery(customers, q);
   }, [customers, regularCustomers, customerSearchQuery]);
 
   // Customer display name for summary
@@ -1176,18 +1173,12 @@ export const NewBillPage: React.FC = () => {
                       setIsWalkIn(true);
                       setSelectedCustomerId(null);
                       setShowCustomerSearch(false);
+                      setWalkInName('');
+                      setWalkInMobile('');
                     }}
                     className="px-4 py-1.5 rounded-full bg-[#EEF0F3] hover:bg-[#E5E8ED] text-[#1E293B] text-[13px] font-medium transition-all cursor-pointer shadow-2xs"
                   >
                     Walk-in
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsAddCustomerModalOpen(true)}
-                    className="px-4 py-1.5 rounded-full bg-[#EEF0F3] hover:bg-[#E5E8ED] text-[#1E293B] text-[13px] font-medium transition-all cursor-pointer flex items-center gap-1 shadow-2xs"
-                  >
-                    <Plus className="w-3.5 h-3.5 text-[#64748B]" />
-                    <span>New customer</span>
                   </button>
                 </div>
               </div>
@@ -1316,14 +1307,6 @@ export const NewBillPage: React.FC = () => {
                     >
                       Walk-in
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsAddCustomerModalOpen(true)}
-                      className="px-4 py-1.5 rounded-full bg-[#EEF0F3] hover:bg-[#E5E8ED] text-[#1E293B] text-[13px] font-medium cursor-pointer flex items-center gap-1 shadow-2xs"
-                    >
-                      <Plus className="w-3.5 h-3.5 text-[#64748B]" />
-                      <span>New customer</span>
-                    </button>
                   </div>
 
                   <button
@@ -1339,40 +1322,43 @@ export const NewBillPage: React.FC = () => {
                 </div>
               </div>
             ) : (
-              /* STATE 3: Walk-in Mode (Direct Inputs + Suggestions) */
+              /* STATE 3: Walk-in Mode (Direct Inputs + Instant Regular/Walk-in Search Suggestions) */
               <div className="space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="relative">
-                    <User className="w-4 h-4 text-[#94A3B8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      ref={walkInNameRef}
-                      type="text"
-                      placeholder={
-                        hasTrackedJobs || totals.balance.greaterThan(0)
-                          ? 'Customer Name (Required)'
-                          : 'Customer Name (Optional if paid)'
+                  <CustomerSearchInput
+                    inputRef={walkInNameRef}
+                    value={walkInName}
+                    customers={customers}
+                    customerBalances={customerBalances}
+                    placeholder={
+                      hasTrackedJobs || totals.balance.greaterThan(0)
+                        ? 'Customer Name (Required)'
+                        : 'Customer Name (Optional if paid)'
+                    }
+                    highlightRequired={
+                      (hasTrackedJobs || totals.balance.greaterThan(0)) && !walkInName.trim()
+                    }
+                    onTextChange={(val) => setWalkInName(val)}
+                    onSelectCustomer={(c) => {
+                      setSelectedCustomerId(c.id);
+                      setIsWalkIn(false);
+                      setShowCustomerSearch(false);
+                      setCustomerSearchQuery('');
+                    }}
+                    onCreateNewCustomer={(name) => {
+                      setWalkInName(name);
+                      setIsAddCustomerModalOpen(true);
+                    }}
+                    onAdvanceFocus={() => {
+                      if (walkInMobile.trim()) {
+                        const firstItemEl = document.getElementById(`item-desc-${items[0]?.id}`);
+                        firstItemEl?.focus();
+                      } else {
+                        const mobileEl = document.getElementById('walkin-mobile-input');
+                        mobileEl?.focus();
                       }
-                      value={walkInName}
-                      onChange={(e) => setWalkInName(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          if (walkInMobile.trim()) {
-                            const firstItemEl = document.getElementById(`item-desc-${items[0]?.id}`);
-                            firstItemEl?.focus();
-                          } else {
-                            const mobileEl = document.getElementById('walkin-mobile-input');
-                            mobileEl?.focus();
-                          }
-                        }
-                      }}
-                      className={`w-full h-11 pl-10 pr-3.5 rounded-xl border bg-white text-[14px] font-medium text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none transition-all shadow-2xs ${
-                        (hasTrackedJobs || totals.balance.greaterThan(0)) && !walkInName.trim()
-                          ? 'border-[#0F766E]/40 focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/15'
-                          : 'border-[#E2E8F0] focus:border-[#0F766E] focus:ring-1 focus:ring-[#0F766E]/20'
-                      }`}
-                    />
-                  </div>
+                    }}
+                  />
 
                   <div className="relative">
                     <Smartphone className="w-4 h-4 text-[#94A3B8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1455,29 +1441,6 @@ export const NewBillPage: React.FC = () => {
                     </button>
                   </div>
                 )}
-
-                {/* Actions: Choose Regular & + New Customer */}
-                <div className="flex items-center gap-2 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowCustomerSearch(true);
-                      setCustomerSearchQuery('');
-                    }}
-                    className="px-4 py-1.5 rounded-full bg-[#EEF0F3] hover:bg-[#E5E8ED] text-[#1E293B] text-[13px] font-medium transition-all cursor-pointer shadow-2xs flex items-center gap-1.5"
-                  >
-                    <UserCheck className="w-3.5 h-3.5 text-[#0F766E]" />
-                    <span>Choose Regular</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsAddCustomerModalOpen(true)}
-                    className="px-4 py-1.5 rounded-full bg-[#EEF0F3] hover:bg-[#E5E8ED] text-[#1E293B] text-[13px] font-medium transition-all cursor-pointer flex items-center gap-1 shadow-2xs"
-                  >
-                    <Plus className="w-3.5 h-3.5 text-[#64748B]" />
-                    <span>New customer</span>
-                  </button>
-                </div>
               </div>
             )}
           </div>

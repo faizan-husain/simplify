@@ -226,7 +226,7 @@ export const CompactJobCard: React.FC<CompactJobCardProps> = ({
             )}
           </div>
 
-          {/* Row 2: #Rank · Job Type · Invoice Number */}
+          {/* Row 2: #Rank · Job Type · Qty · Invoice Number */}
           <div className="flex items-center gap-1.5 text-[11.5px] text-slate-500 font-medium flex-wrap">
             {rankStr && (
               <>
@@ -236,6 +236,10 @@ export const CompactJobCard: React.FC<CompactJobCardProps> = ({
             )}
             <span className="text-slate-700 font-semibold truncate max-w-[150px]">
               {job.job_type_name}
+            </span>
+            <span className="text-slate-300">·</span>
+            <span className="text-slate-600 font-medium tabular-nums">
+              Qty: {Number(Number(job.quantity ?? 1).toFixed(3))}
             </span>
             {job.invoice_number && (
               <>
@@ -351,13 +355,30 @@ export const CompactJobCard: React.FC<CompactJobCardProps> = ({
             </div>
 
             <div className="flex items-center gap-2.5 shrink-0 ml-auto">
-              {job.amount !== undefined && (
-                <div className="text-right">
-                  <div className="text-[14px] font-bold text-slate-900 tabular-nums">
-                    {formatINR(job.amount)}
+              {job.amount !== undefined && (() => {
+                const billTotal = Number(job.invoice_total ?? job.amount ?? 0);
+                const paidAmt = Number(job.invoice_paid_amount ?? job.paid_amount ?? 0);
+                const dueAmt =
+                  job.invoice_due_amount !== undefined && job.invoice_due_amount !== null
+                    ? Number(job.invoice_due_amount)
+                    : Math.max(0, billTotal - paidAmt);
+                return (
+                  <div className="text-right">
+                    <div className="text-[14px] font-bold text-slate-900 tabular-nums leading-tight">
+                      {formatINR(job.amount)}
+                    </div>
+                    <div className="flex items-center justify-end gap-1 text-[10px] tabular-nums whitespace-nowrap mt-0.5">
+                      <span className={paidAmt > 0 ? 'text-emerald-700 font-medium' : 'text-slate-500 font-medium'}>
+                        Paid {formatINR(paidAmt)}
+                      </span>
+                      <span className="text-slate-300">·</span>
+                      <span className={dueAmt > 0 ? 'text-rose-600 font-semibold' : 'text-slate-400 font-medium'}>
+                        Due {formatINR(dueAmt)}
+                      </span>
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               <button
                 type="button"

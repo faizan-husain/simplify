@@ -55,7 +55,11 @@ describe('Job Card One-Click Bill Edit', () => {
     party_mobile: '9876543210',
     applicant_name: 'Rohan Sharma',
     created_by_name: 'Owner',
+    quantity: 2,
     amount: 1500,
+    invoice_total: 1500,
+    invoice_paid_amount: 1000,
+    invoice_due_amount: 500,
     status: 'IN_PROGRESS',
     days_left: 2,
     deadline_bucket: 'RED',
@@ -145,5 +149,31 @@ describe('Job Card One-Click Bill Edit', () => {
 
     expect(onEditBill).toHaveBeenCalledTimes(1);
     expect(onCardClick).not.toHaveBeenCalled();
+  });
+
+  it('displays Qty and compact Paid / Due breakdown below Total amount on both JobsPage and CompactJobCard', async () => {
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <JobsPage />
+        </ToastProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText('Qty: 2')).toBeInTheDocument();
+    expect(screen.getByText('Paid ₹1,000')).toBeInTheDocument();
+    expect(screen.getByText('Due ₹500')).toBeInTheDocument();
+
+    render(
+      <CompactJobCard
+        job={{ ...sampleJob, quantity: 3, invoice_paid_amount: 0, invoice_due_amount: 1500 }}
+        rankIndex={0}
+        onClick={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('Qty: 3')).toBeInTheDocument();
+    expect(screen.getByText('Paid ₹0')).toBeInTheDocument();
+    expect(screen.getByText('Due ₹1,500')).toBeInTheDocument();
   });
 });
